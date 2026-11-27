@@ -33,6 +33,7 @@ jobs:
             build-essential \
             perl \
             make \
+            python3 \
             unzip \
             p7zip-full \
             zstd \
@@ -56,7 +57,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Bersihkan spasi atau baris baru yang tidak sengaja ikut tersalin pada secret SDKT
           CLEAN_TOKEN=$(printf '%s' "${RAW_SDKT:-}" | tr -d '[:space:]')
 
           if [ -n "$CLEAN_TOKEN" ]; then
@@ -82,14 +82,13 @@ jobs:
 
           echo "Mengambil daftar release dari $SDK_REPO..."
           if ! RELEASES_JSON=$(gh api "repos/$SDK_REPO/releases?per_page=30"); then
-            echo "::error::Gagal mengakses $SDK_REPO. Pastikan secret SDKT berisi token GitHub yang valid dan memiliki izin akses 'repo'."
+            echo "::error::Gagal mengakses $SDK_REPO. Pastikan secret SDKT valid dan memiliki akses."
             exit 1
           fi
 
           if [ -n "$RELEASE_TAG" ]; then
             TARGET_TAG="$RELEASE_TAG"
           else
-            # Cari release yang memiliki asset cocok dengan S60v3.1 / FP1, jika tidak ada ambil release terbaru
             TARGET_TAG=$(echo "$RELEASES_JSON" | jq -r --arg pat "$ASSET_PATTERN" '
               (map(select(.assets[]?.name | test($pat; "i"))) | .[0].tag_name) // .[0].tag_name
             ')
@@ -107,10 +106,8 @@ jobs:
           echo "Daftar asset pada release $TARGET_TAG:"
           echo "$ASSETS"
 
-          # Unduh asset SDK S60v3.1 FP1 serta asset toolchain/gcce/gnupoc jika terpisah
           MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|gnupoc" || true)
           if [ -z "$MATCHED_ASSETS" ]; then
-            echo "Tidak ada asset spesifik cocok pola; mengunduh semua asset dari release $TARGET_TAG..."
             gh release download "$TARGET_TAG" --repo "$SDK_REPO" --dir "$DL_DIR"
           else
             while IFS= read -r asset; do
@@ -120,7 +117,6 @@ jobs:
             done <<< "$MATCHED_ASSETS"
           fi
 
-          # Ekstrak seluruh arsip yang diunduh ke $SDK_DIR
           cd "$DL_DIR"
           for f in *; do
             [ -f "$f" ] || continue
@@ -137,7 +133,6 @@ jobs:
             esac
           done
 
-          # Deteksi EPOCROOT (direktori induk dari folder epoc32)
           EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
           if [ -z "$EPOC32_PATH" ]; then
             echo "::error::Folder epoc32 tidak ditemukan setelah ekstraksi SDK di $SDK_DIR"
@@ -145,7 +140,6 @@ jobs:
             exit 1
           fi
 
-          # Pastikan nama folder epoc32 huruf kecil standar Linux
           PARENT_DIR=$(dirname "$EPOC32_PATH")
           BASE_NAME=$(basename "$EPOC32_PATH")
           if [ "$BASE_NAME" != "epoc32" ]; then
@@ -155,9 +149,9 @@ jobs:
           EPOCROOT_VAL="$PARENT_DIR/"
           echo "EPOCROOT terdeteksi: $EPOCROOT_VAL"
           echo "EPOCROOT=$EPOCROOT_VAL" >> "$GITHUB_ENV"
+          echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
 
-          # Tambahkan semua folder bin/tools yang berisi bldmake, makesis, atau arm-none-symbianelf-gcc ke PATH
-          for tool_bin in $(find "$SDK_DIR" -type f \( -name "bldmake" -o -name "makesis" -o -name "arm-none-symbianelf-gcc" -o -name "mifconv" \) -exec dirname {} \; | sort -u); do
+          for tool_bin in $(find "$SDK_DIR" -type f \( -name "bldmake*" -o -name "makesis*" -o -name "arm-none-symbianelf-gcc*" -o -name "mifconv*" -o -name "rcomp*" -o -name "elf2e32*" \) -exec dirname {} \; | sort -u); do
             echo "Menambahkan ke PATH: $tool_bin"
             chmod +x "$tool_bin"/* 2>/dev/null || true
             echo "$tool_bin" >> "$GITHUB_PATH"
@@ -168,12 +162,11 @@ jobs:
             echo "${EPOCROOT_VAL}epoc32/tools" >> "$GITHUB_PATH"
           fi
 
-      - name: Normalize Case-Sensitive Symbian Headers (Linux Compatibility)
+      - name: Normalize Case-Sensitive SDK Files & Optional Plugins (Linux Compatibility)
         run: |
           set -euo pipefail
           INC_DIR="${EPOCROOT}epoc32/include"
           if [ -d "$INC_DIR" ]; then
-            # Buat symlink huruf kecil agar #include Windows tetap cocok di Linux
             find "$INC_DIR" -maxdepth 2 -type f -name "*.h" | while IFS= read -r hdr; do
               dir=$(dirname "$hdr")
               base=$(basename "$hdr")
@@ -182,24 +175,76 @@ jobs:
                 ln -s "$base" "$dir/$lower"
               fi
             done
-            # Pastikan alias spesifik proyek N-PSX tersedia
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
             [ -f "$INC_DIR/rrsensorapi.h" ] && [ ! -e "$INC_DIR/RRSensorApi.h" ] && ln -s rrsensorapi.h "$INC_DIR/RRSensorApi.h"
           fi
 
-          echo "Verifikasi toolchain:"
-          which bldmake || true
-          which makesis || true
-          which signsis || true
-          which mifconv || true
-          which arm-none-symbianelf-gcc || true
+          # Jika SDK dasar tidak menyertakan plugin opsional Forum Nokia RRSensorApi, buat stub aman
+          if [ ! -e "$INC_DIR/RRSensorApi.h" ] && [ ! -e "$INC_DIR/rrsensorapi.h" ]; then
+            echo "RRSensorApi.h tidak ditemukan di SDK; membuat header stub & menyesuaikan NPSX.mmp..."
+            printf '#ifndef RRSENSORAPI_H\n#define RRSENSORAPI_H\n#endif\n' > "$INC_DIR/RRSensorApi.h"
+            sed -i 's/RRSensorApi\.lib//g' group/NPSX.mmp
+          fi
 
-      - name: Build MIF Icon from SVG
+          echo "Daftar isi folder tools SDK:"
+          ls -la "${EPOCROOT}epoc32/tools" 2>/dev/null || true
+          echo "Verifikasi toolchain di PATH:"
+          for t in bldmake makesis signsis mifconv rcomp elf2e32 arm-none-symbianelf-gcc; do
+            echo -n "$t -> "
+            command -v "$t" || command -v "$t.exe" || echo "(tidak ada)"
+          done
+
+      - name: Build MIF Icon from SVG (with Python Fallback)
         run: |
           set -euo pipefail
           if [ -f "icon/NPSX.svg" ]; then
             cd icon
-            mifconv NPSX.mif /c32 NPSX.svg
+            MIFCONV_BIN=$(command -v mifconv || find "$SDK_DIR" -maxdepth 5 -type f -iname "mifconv" | head -n 1 || true)
+            MIFCONV_EXE=$(command -v mifconv.exe || find "$SDK_DIR" -maxdepth 5 -type f -iname "mifconv.exe" | head -n 1 || true)
+
+            if [ -n "$MIFCONV_BIN" ] && [ -x "$MIFCONV_BIN" ]; then
+              echo "Menggunakan mifconv native: $MIFCONV_BIN"
+              "$MIFCONV_BIN" NPSX.mif /c32 NPSX.svg
+            elif [ -n "$MIFCONV_EXE" ] && command -v wine >/dev/null 2>&1; then
+              echo "Menggunakan mifconv.exe via Wine: $MIFCONV_EXE"
+              wine "$MIFCONV_EXE" NPSX.mif /c32 NPSX.svg
+            else
+              echo "mifconv tidak tersedia di SDK Linux; membuat NPSX.mif (S60v3 SVG MIF) via Python..."
+              python3 - << 'PYEOF'
+          import struct
+
+          with open("NPSX.svg", "rb") as f:
+              svg_data = f.read()
+
+          # Symbian S60v3 Multi-Icon File (MIF v2) dengan 1 entry SVG + 1 slot mask kosong
+          file_header = struct.pack("<iiii", 0x34232342, 2, 16, 2)
+
+          icon_header_size = 32
+          icon_total_len = icon_header_size + len(svg_data)
+          icon_offset = 16 + (2 * 8)
+
+          offset_array = struct.pack("<iiii", icon_offset, icon_total_len, 0, 0)
+          icon_header = struct.pack(
+              "<iiiiiiii",
+              0x34232343,
+              1,
+              icon_header_size,
+              len(svg_data),
+              1,
+              12,
+              0,
+              0,
+          )
+
+          with open("NPSX.mif", "wb") as out:
+              out.write(file_header)
+              out.write(offset_array)
+              out.write(icon_header)
+              out.write(svg_data)
+
+          print(f"Berhasil membuat NPSX.mif ({icon_offset + icon_total_len} bytes)")
+          PYEOF
+            fi
             ls -lh NPSX.mif
           fi
 
@@ -228,7 +273,6 @@ jobs:
           cd group
           makesis NPSX.pkg "$OUT_DIR/NPSX.sis"
 
-          # Gunakan sertifikat kustom dari secrets jika ada, jika tidak buat self-signed DevCert otomatis
           CERT_FILE="$RUNNER_TEMP/devcert.pem"
           KEY_FILE="$RUNNER_TEMP/devkey.pem"
 
