@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      WINEPREFIX: /home/runner/.wine
+      WINEPREFIX: /home/runner/.wine-symbian
       WINEDEBUG: err+all
       DISPLAY: ':99'
 
@@ -182,29 +182,26 @@ jobs:
           find "$SDK_DIR" -maxdepth 3 -type d
 
       - name: Configure Wine Drive S:, Verify Perl/GCCE & Prepare Project
-        env:
-          GH_TOKEN: ${{ secrets.SDKT }}
         run: |
           set -euo pipefail
 
           Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
           sleep 2
 
-          # Periksa arsitektur GCCE untuk menentukan prefix Wine (win32 jika PE32, default jika PE32+)
           GCC_EXE=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
           if [ -z "$GCC_EXE" ]; then
             echo "::error::arm-none-symbianelf-gcc.exe (GCCE) tidak ditemukan di dalam $SDK_DIR!"
             exit 1
           fi
 
-          GCC_INFO=$(file "$GCC_EXE")
-          echo "Info binary GCCE: $GCC_INFO"
-          if echo "$GCC_INFO" | grep -q "PE32 executable"; then
-            export WINEARCH=win32
-            echo "WINEARCH=win32" >> "$GITHUB_ENV"
-          fi
+          echo "Versi Wine: $(wine --version)"
+          echo "Info binary GCCE: $(file "$GCC_EXE")"
 
-          wineboot --init >/dev/null 2>&1 || true
+          # Inisialisasi prefix Wine bersih (WoW64 mendukung PE32 & PE32+ tanpa WINEARCH=win32)
+          rm -rf "$WINEPREFIX"
+          wineboot --init
+          sleep 1
+          wine cmd /c "echo WINE_CMD_OK"
 
           # Siapkan drive S: -> $SDK_PARENT agar \epoc32\... dan EPOCROOT=\ bekerja persis seperti Windows
           mkdir -p "$WINEPREFIX/dosdevices"
@@ -233,7 +230,9 @@ jobs:
           while IFS= read -r cand; do
             [ -z "$cand" ] && continue
             echo "Menguji kandidat Perl: $cand ($(file -b "$cand"))"
-            if wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>&1 | grep -q "PERL_WINE_OK"; then
+            PERL_OUT=$(wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>&1 || true)
+            echo "$PERL_OUT"
+            if echo "$PERL_OUT" | grep -q "PERL_WINE_OK"; then
               WORKING_PERL="$cand"
               echo "Kandidat Perl berhasil dijalankan di Wine: $WORKING_PERL"
               break
@@ -247,7 +246,6 @@ jobs:
             echo "Mengunduh Strawberry Perl 32-bit portable yang self-contained..."
             mkdir -p "$SDK_DIR/strawberry-perl"
 
-            # Ambil daftar URL rilis resmi dari GitHub API StrawberryPerl + fallback mirror strawberryperl.com
             GH_PERL_URLS=$(curl -fsSL "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases?per_page=30" \
               | jq -r '[.[].assets[] | select(.name | test("32bit-portable\\.zip$"; "i")) | .browser_download_url] | .[:6][]' 2>/dev/null || true)
 
@@ -266,10 +264,15 @@ jobs:
                 rm -rf "$SDK_DIR/strawberry-perl"/*
                 if unzip -q -o "$HOME/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"; then
                   CAND_PERL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "perl.exe" | head -n 1)
-                  if [ -n "$CAND_PERL" ] && wine "$CAND_PERL" -e 'print "PERL_WINE_OK\n"' 2>&1 | grep -q "PERL_WINE_OK"; then
-                    WORKING_PERL="$CAND_PERL"
-                    echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
-                    break
+                  if [ -n "$CAND_PERL" ]; then
+                    echo "Menguji Strawberry Perl: $CAND_PERL"
+                    PERL_OUT=$(wine "$CAND_PERL" -e 'print "PERL_WINE_OK\n"' 2>&1 || true)
+                    echo "$PERL_OUT"
+                    if echo "$PERL_OUT" | grep -q "PERL_WINE_OK"; then
+                      WORKING_PERL="$CAND_PERL"
+                      echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
+                      break
+                    fi
                   fi
                 fi
               fi
