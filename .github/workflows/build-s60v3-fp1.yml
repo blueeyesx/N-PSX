@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag release di blueeyesx/SDK-Symbian-S60 (kosongkan untuk otomatis cari S60v3.1 / FP1)'
+        description: 'Tag release di blueeyesx/SDK-Symbian-S60 (default: sdk1)'
+        required: false
+        default: 'sdk1'
+      sdk_asset_pattern:
+        description: 'Filter nama file asset SDK (kosongkan untuk unduh semua asset di tag release)'
         required: false
         default: ''
-      sdk_asset_pattern:
-        description: 'Filter nama file asset SDK (regex/kata kunci, misal: S60_3rd_FP1 atau S60v3)'
-        required: false
-        default: '3rd.*FP1|3\.1|S60v3|FP1'
 
 jobs:
   build-sis:
@@ -59,8 +59,8 @@ jobs:
           RAW_SDKT: ${{ secrets.SDKT }}
           DEFAULT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SDK_REPO: blueeyesx/SDK-Symbian-S60
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          ASSET_PATTERN: ${{ inputs.sdk_asset_pattern || '3rd.*FP1|3\.1|S60v3|FP1' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'sdk1' }}
+          ASSET_PATTERN: ${{ inputs.sdk_asset_pattern }}
         run: |
           set -euo pipefail
 
@@ -93,27 +93,28 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$RELEASE_TAG" ]; then
-            TARGET_TAG="$RELEASE_TAG"
-          else
-            TARGET_TAG=$(echo "$RELEASES_JSON" | jq -r --arg pat "$ASSET_PATTERN" '
-              (map(select(.assets[]?.name | test($pat; "i"))) | .[0].tag_name) // .[0].tag_name
-            ')
-          fi
-
-          if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "null" ]; then
-            echo "::error::Tidak ditemukan release pada $SDK_REPO."
-            exit 1
-          fi
-
+          TARGET_TAG="${RELEASE_TAG:-sdk1}"
           echo "Menggunakan release tag utama: $TARGET_TAG"
+
           ASSETS=$(echo "$RELEASES_JSON" | jq -r --arg tag "$TARGET_TAG" '
             .[] | select(.tag_name == $tag) | .assets[].name
           ')
+          if [ -z "$ASSETS" ]; then
+            echo "::error::Tag release '$TARGET_TAG' tidak ditemukan atau tidak memiliki asset di $SDK_REPO."
+            echo "Tag release yang tersedia:"
+            echo "$RELEASES_JSON" | jq -r '.[].tag_name'
+            exit 1
+          fi
+
           echo "Daftar asset pada release $TARGET_TAG:"
           echo "$ASSETS"
 
-          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|perl|activeperl|gnupoc" || true)
+          if [ -n "$ASSET_PATTERN" ]; then
+            MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|perl|activeperl|gnupoc" || true)
+          else
+            MATCHED_ASSETS="$ASSETS"
+          fi
+
           if [ -z "$MATCHED_ASSETS" ]; then
             gh release download "$TARGET_TAG" --repo "$SDK_REPO" --dir "$DL_DIR"
           else
@@ -201,7 +202,7 @@ jobs:
           rm -rf "$WINEPREFIX"
           wineboot --init
           sleep 1
-          wine cmd /c "echo WINE_CMD_OK"
+          wine cmd /c "echo WINE_CMD_OK" 
 
           # Siapkan drive S: -> $SDK_PARENT agar \epoc32\... dan EPOCROOT=\ bekerja persis seperti Windows
           mkdir -p "$WINEPREFIX/dosdevices"
@@ -299,17 +300,56 @@ jobs:
           ln -s "$(dirname "$WORKING_PERL")" "$SDK_PARENT/wperl"
           ln -s "$(dirname "$GCC_EXE")" "$SDK_PARENT/wgcce"
 
-          # Kumpulkan folder tool tambahan di S:\epoc32
+          to_win_s_path() {
+            local p="$1"
+            local rel="${p#$SDK_PARENT}"
+            rel="${rel#/}"
+            if [ -z "$rel" ]; then
+              echo "S:\\"
+            else
+              echo "S:\\${rel//\//\\}"
+            fi
+          }
+
+          # Cari lokasi bldmake.pl, abld.pl, dan seluruh tool Symbian tanpa batas kedalaman
+          BLDMAKE_PL=$(find "$SDK_PARENT" -type f -iname "bldmake.pl" | head -n 1 || true)
+          ABLD_PL=$(find "$SDK_PARENT" -type f -iname "abld.pl" | head -n 1 || true)
+
+          echo "Inventaris tool di dalam SDK:"
+          for tool_pat in "bldmake.bat" "bldmake.pl" "abld.pl" "makmake.pl" "make.exe" "cpp.exe" "rcomp.exe" "elf2e32.exe" "makesis.exe" "signsis.exe" "mifconv.exe"; do
+            FOUND_TOOL=$(find "$SDK_PARENT" -type f -iname "$tool_pat" | head -n 1 || true)
+            echo "  $tool_pat -> ${FOUND_TOOL:-(tidak ditemukan)}"
+          done
+
+          if [ -z "$BLDMAKE_PL" ]; then
+            echo "::error::bldmake.pl tidak ditemukan di dalam $SDK_PARENT!"
+            find "$SDK_PARENT" -maxdepth 4
+            exit 1
+          fi
+
+          BLDMAKE_PL_WIN=$(to_win_s_path "$BLDMAKE_PL")
+          echo "BLDMAKE_PL_WIN=$BLDMAKE_PL_WIN" >> "$GITHUB_ENV"
+
+          # Kumpulkan semua direktori tool di S:\ (mengecualikan include, release, data, build, project)
           EXTRA_WIN_PATHS=""
           while IFS= read -r tool_dir; do
             [ -z "$tool_dir" ] && continue
+            case "$tool_dir" in
+              "$SDK_PARENT/project"*|"$SDK_PARENT/epoc32/include"*|"$SDK_PARENT/epoc32/release"*|"$SDK_PARENT/epoc32/data"*|"$SDK_PARENT/epoc32/build"*)
+                continue
+                ;;
+            esac
             if [[ "$tool_dir" == "$SDK_PARENT"* ]]; then
-              REL_PATH="${tool_dir#$SDK_PARENT}"
-              REL_PATH="${REL_PATH#/}"
-              [ -n "$REL_PATH" ] && EXTRA_WIN_PATHS="${EXTRA_WIN_PATHS};S:\\${REL_PATH//\//\\}"
+              WIN_DIR=$(to_win_s_path "$tool_dir")
+              case ";S:\\wperl;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS};" in
+                *";$WIN_DIR;"*) ;;
+                *) EXTRA_WIN_PATHS="${EXTRA_WIN_PATHS};${WIN_DIR}" ;;
+              esac
             fi
-          done < <(find "$SDK_PARENT" -maxdepth 4 -type f \( \
-            -iname "bldmake.bat" -o -iname "make.exe" -o -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "rcomp.exe" -o -iname "elf2e32.exe" \
+          done < <(find "$SDK_PARENT" -type f \( \
+            -iname "bldmake.bat" -o -iname "bldmake.pl" -o -iname "abld.pl" -o -iname "makmake.pl" -o \
+            -iname "make.exe" -o -iname "cpp.exe" -o -iname "rcomp.exe" -o -iname "elf2e32.exe" -o \
+            -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "uidcrc.exe" \
           \) -exec dirname {} \; | sort -u)
 
           WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS}"
@@ -385,7 +425,7 @@ jobs:
           S:\wgcce\arm-none-symbianelf-gcc.exe --version
           if errorlevel 1 exit /b %errorlevel%
           echo === Menjalankan bldmake bldfiles ===
-          call bldmake.bat bldfiles
+          S:\wperl\perl.exe "${BLDMAKE_PL_WIN}" bldfiles
           if errorlevel 1 exit /b %errorlevel%
           echo === Menjalankan abld build gcce urel ===
           call .\abld.bat build gcce urel
