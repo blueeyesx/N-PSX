@@ -105,14 +105,14 @@ jobs:
             exit 1
           fi
 
-          echo "Menggunakan release tag: $TARGET_TAG"
+          echo "Menggunakan release tag utama: $TARGET_TAG"
           ASSETS=$(echo "$RELEASES_JSON" | jq -r --arg tag "$TARGET_TAG" '
             .[] | select(.tag_name == $tag) | .assets[].name
           ')
           echo "Daftar asset pada release $TARGET_TAG:"
           echo "$ASSETS"
 
-          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|perl|gnupoc" || true)
+          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|perl|activeperl|gnupoc" || true)
           if [ -z "$MATCHED_ASSETS" ]; then
             gh release download "$TARGET_TAG" --repo "$SDK_REPO" --dir "$DL_DIR"
           else
@@ -146,17 +146,18 @@ jobs:
 
           extract_archives "$DL_DIR" "$SDK_DIR"
 
-          # Jika GCCE atau Perl ada di release terpisah di repo SDK yang sama, unduh juga
-          if ! find "$SDK_DIR" -iname "arm-none-symbianelf-gcc*" | grep -q .; then
-            EXTRA_TAG=$(echo "$RELEASES_JSON" | jq -r '
-              map(select(.assets[]?.name | test("gcce|arm|toolchain"; "i"))) | .[0].tag_name // empty
-            ')
-            if [ -n "$EXTRA_TAG" ] && [ "$EXTRA_TAG" != "$TARGET_TAG" ]; then
-              echo "Mengunduh toolchain tambahan dari tag: $EXTRA_TAG"
-              mkdir -p "$DL_DIR/extra"
-              gh release download "$EXTRA_TAG" --repo "$SDK_REPO" --dir "$DL_DIR/extra"
-              extract_archives "$DL_DIR/extra" "$SDK_DIR"
-            fi
+          # Jika GCCE atau Perl ada di release terpisah pada repo SDK yang sama, unduh semua release toolchain/perl
+          if ! find "$SDK_DIR" -iname "arm-none-symbianelf-gcc*" | grep -q . || ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
+            EXTRA_TAGS=$(echo "$RELEASES_JSON" | jq -r --arg main_tag "$TARGET_TAG" '
+              .[] | select(.tag_name != $main_tag) | select(.assets[]?.name | test("gcce|arm|toolchain|perl|activeperl"; "i")) | .tag_name
+            ' | sort -u)
+            while IFS= read -r etag; do
+              [ -z "$etag" ] && continue
+              echo "Mengunduh toolchain/perl tambahan dari tag: $etag"
+              mkdir -p "$DL_DIR/extra-$etag"
+              gh release download "$etag" --repo "$SDK_REPO" --dir "$DL_DIR/extra-$etag"
+              extract_archives "$DL_DIR/extra-$etag" "$SDK_DIR"
+            done <<< "$EXTRA_TAGS"
           fi
 
           EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
@@ -172,16 +173,19 @@ jobs:
             mv "$EPOC32_PATH" "$PARENT_DIR/epoc32"
           fi
 
-          # Jika Perl Windows (perl.exe) belum ada di dalam paket SDK, unduh Strawberry Perl portable
+          # Jika perl.exe belum ada di dalam paket SDK, unduh Strawberry Perl 32-bit portable (kompatibel penuh dengan Wine32/64)
           if ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
-            echo "perl.exe tidak ditemukan di arsip SDK; mengunduh Strawberry Perl portable..."
+            echo "perl.exe tidak ditemukan di arsip SDK; mengunduh Strawberry Perl 32-bit portable..."
             mkdir -p "$SDK_DIR/strawberry-perl"
-            PERL_URL=$(curl -sL "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases/latest" \
-              | jq -r '.assets[] | select(.name | test("64bit-portable\\.zip$"; "i")) | .browser_download_url' | head -n 1)
-            if [ -n "$PERL_URL" ] && [ "$PERL_URL" != "null" ]; then
-              curl -sL "$PERL_URL" -o "$DL_DIR/strawberry-perl.zip"
-              unzip -q -o "$DL_DIR/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
+            PERL_URL=$(curl -sL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases?per_page=10" \
+              | jq -r '.[].assets[] | select(.name | test("32bit-portable\\.zip$"; "i")) | .browser_download_url' | head -n 1)
+            if [ -z "$PERL_URL" ] || [ "$PERL_URL" = "null" ]; then
+              PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_53211_32bit/strawberry-perl-5.32.1.1-32bit-portable.zip"
             fi
+            echo "Mengunduh Perl dari: $PERL_URL"
+            curl -fL "$PERL_URL" -o "$DL_DIR/strawberry-perl.zip"
+            unzip -q -o "$DL_DIR/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
           fi
 
           echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
@@ -222,18 +226,48 @@ jobs:
             fi
           fi
 
-          # Kumpulkan semua direktori tool & compiler Windows di $SDK_DIR dan konversi ke Windows PATH
-          WIN_PATHS="S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin"
+          to_win_path() {
+            local linux_path="$1"
+            if [[ "$linux_path" == "$SDK_PARENT"* ]]; then
+              local rel="${linux_path#$SDK_PARENT}"
+              rel="${rel#/}"
+              if [ -z "$rel" ]; then
+                echo "S:\\"
+              else
+                echo "S:\\${rel//\//\\}"
+              fi
+            else
+              echo "Z:${linux_path//\//\\}"
+            fi
+          }
+
+          # Verifikasi keberadaan perl.exe dan arm-none-symbianelf-gcc.exe secara langsung
+          PERL_EXE=$(find "$SDK_DIR" -type f -iname "perl.exe" | head -n 1)
+          GCC_EXE=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
+
+          if [ -z "$PERL_EXE" ]; then
+            echo "::error::perl.exe tidak ditemukan di dalam $SDK_DIR!"
+            exit 1
+          fi
+          if [ -z "$GCC_EXE" ]; then
+            echo "::error::arm-none-symbianelf-gcc.exe tidak ditemukan di dalam $SDK_DIR!"
+            exit 1
+          fi
+
+          PERL_WIN_DIR=$(to_win_path "$(dirname "$PERL_EXE")")
+          GCC_WIN_DIR=$(to_win_path "$(dirname "$GCC_EXE")")
+          echo "perl.exe ditemukan: $PERL_EXE -> $PERL_WIN_DIR"
+          echo "GCCE ditemukan: $GCC_EXE -> $GCC_WIN_DIR"
+
+          # Kumpulkan semua direktori tool & compiler Windows di $SDK_DIR
+          WIN_PATHS="${PERL_WIN_DIR};${GCC_WIN_DIR};S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin"
           while IFS= read -r tool_dir; do
             [ -z "$tool_dir" ] && continue
-            if [[ "$tool_dir" == "$SDK_PARENT"* ]]; then
-              REL_PATH="${tool_dir#$SDK_PARENT}"
-              REL_PATH="${REL_PATH#/}"
-              WIN_DIR="S:\\${REL_PATH//\//\\}"
-            else
-              WIN_DIR="Z:${tool_dir//\//\\}"
-            fi
-            WIN_PATHS="${WIN_PATHS};${WIN_DIR}"
+            WIN_DIR=$(to_win_path "$tool_dir")
+            case ";$WIN_PATHS;" in
+              *";$WIN_DIR;"*) ;;
+              *) WIN_PATHS="${WIN_PATHS};${WIN_DIR}" ;;
+            esac
           done < <(find "$SDK_DIR" -type f \( \
             -iname "bldmake.bat" -o -iname "bldmake.pl" -o \
             -iname "perl.exe" -o -iname "make.exe" -o \
@@ -261,7 +295,7 @@ jobs:
           cd \project\icon
           mifconv.exe NPSX.mif /c32 NPSX.svg
           EOF
-            unix2dos "$SDK_PARENT/step_mif.bat" 2>/dev/null || sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
+            sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
 
             wine cmd /c "S:\\step_mif.bat" || true
 
@@ -307,22 +341,16 @@ jobs:
           set PATH=${WIN_SDK_PATH};%PATH%
           S:
           cd \project\group
-          echo === Mengecek Perl & GCCE ===
-          where perl.exe
-          if errorlevel 1 (
-            echo ERROR: perl.exe tidak ditemukan di PATH!
-            exit /b 1
-          )
-          where arm-none-symbianelf-gcc.exe
-          if errorlevel 1 (
-            echo ERROR: arm-none-symbianelf-gcc.exe ^(GCCE^) tidak ditemukan di PATH!
-            exit /b 1
-          )
+          echo === Mengecek versi Perl dan GCCE ===
+          perl.exe -v
+          if errorlevel 1 exit /b %errorlevel%
+          arm-none-symbianelf-gcc.exe --version
+          if errorlevel 1 exit /b %errorlevel%
           echo === Menjalankan bldmake bldfiles ===
           call bldmake.bat bldfiles
           if errorlevel 1 exit /b %errorlevel%
           echo === Menjalankan abld build gcce urel ===
-          call abld.bat build gcce urel
+          call .\abld.bat build gcce urel
           if errorlevel 1 exit /b %errorlevel%
           EOF
           sed -i 's/$/\r/' "$SDK_PARENT/step_build.bat"
