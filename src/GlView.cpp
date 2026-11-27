@@ -1,0 +1,496 @@
+#include <eikenv.h>
+#include <e32keys.h>
+#include "AppUi.h"
+#include "GlView.h"
+
+static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
+    "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
+static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
+static const TInt KFrameUs = 1000000/30;   // target 30 FPS
+static const TInt KCoverTex = 128;         // tekstur cover 128x128 (RGB565)
+static const TInt KWallTex  = 256;
+
+// ---------- helper gambar (koordinat piksel, titik asal kiri-atas) ----------
+static void QuadPx(TInt x, TInt y, TInt w, TInt h, GLfloat u0, GLfloat v0, GLfloat u1, GLfloat v1)
+    {
+    const GLfloat vtx[] = { (GLfloat)x,(GLfloat)y, (GLfloat)(x+w),(GLfloat)y, (GLfloat)x,(GLfloat)(y+h), (GLfloat)(x+w),(GLfloat)(y+h) };
+    const GLfloat uv[]  = { u0,v0, u1,v0, u0,v1, u1,v1 };
+    glEnableClientState(GL_VERTEX_ARRAY); glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(2, GL_FLOAT, 0, vtx); glTexCoordPointer(2, GL_FLOAT, 0, uv);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+static void SolidRect(TInt x, TInt y, TInt w, TInt h, GLfloat r, GLfloat g, GLfloat b, GLfloat a)
+    {
+    glDisable(GL_TEXTURE_2D);
+    if (a < 1.0f) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+    glColor4f(r, g, b, a);
+    const GLfloat vtx[] = { (GLfloat)x,(GLfloat)y, (GLfloat)(x+w),(GLfloat)y, (GLfloat)x,(GLfloat)(y+h), (GLfloat)(x+w),(GLfloat)(y+h) };
+    glEnableClientState(GL_VERTEX_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(2, GL_FLOAT, 0, vtx);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
+    }
+
+static void ModeLabel(TInt aMode, TDes& aOut)
+    {
+    static const TText* names[] = { _S("List"), _S("2x2"), _S("2x3"), _S("3x3"), _S("3x4") };
+    aOut.Copy(TPtrC(names[aMode]));
+    }
+
+// ---------- konstruksi ----------
+CGlView* CGlView::NewL(const TRect& aRect, CPsxAppUi& aUi)
+    { CGlView* s = new (ELeave) CGlView(aUi); CleanupStack::PushL(s); s->ConstructL(aRect); CleanupStack::Pop(); return s; }
+
+CGlView::CGlView(CPsxAppUi& aUi) : iUi(aUi), iEff(EOrientPortrait), iScreen(EScrMenu) {}
+
+void CGlView::ConstructL(const TRect& aRect)
+    {
+    iTexW = 512; iTexH = 256; iDispW = 320; iDispH = 240;
+    CreateWindowL();
+    SetExtentToWholeScreen();
+    SetRect(aRect);
+    ActivateL();
+    InitEgl();
+    iCore = CPsxCore::NewL(iUi.Fs(), *this);
+    InputLoad(iUi.Fs(), iKeys);
+    iCore->SetFrameSkip(iUi.Cfg().iFrameSkip);
+    iCore->SetCpuMode(iUi.Cfg().iCpuMode);
+    iCore->LoadBios(PsxBiosFile());
+    iLib  = CGameLibrary::NewL(iUi.Fs());
+    iLib->iMode = iUi.Cfg().iViewMode;
+    iLib->ScanL();
+    iText = CGlText::NewL();
+    SetWallpaper(iUi.Cfg().iWallpaper);
+    iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
+    iTimer->Start(0, KFrameUs, TCallBack(Tick, this));
+    }
+
+CGlView::~CGlView()
+    {
+    delete iTimer; delete iText; delete iLib; delete iCore; DoneEgl();
+    }
+
+void CGlView::SetupTex(GLuint aTex)
+    {
+    glBindTexture(GL_TEXTURE_2D, aTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);  // texture filtering: nearest
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);       // agar wallpaper bisa bergulir
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    }
+
+void CGlView::InitEgl()
+    {
+    iDisp = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    eglInitialize(iDisp, NULL, NULL);
+    // RGB565, framebuffer 16-bit, tanpa depth/stencil
+    const EGLint attr[] = { EGL_RED_SIZE,5, EGL_GREEN_SIZE,6, EGL_BLUE_SIZE,5,
+                            EGL_DEPTH_SIZE,0, EGL_STENCIL_SIZE,0,
+                            EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE };
+    EGLConfig cfg; EGLint n = 0;
+    eglChooseConfig(iDisp, attr, &cfg, 1, &n);
+    iSurf = eglCreateWindowSurface(iDisp, cfg, (void*)&Window(), NULL);
+    iCtx  = eglCreateContext(iDisp, cfg, EGL_NO_CONTEXT, NULL);
+    eglMakeCurrent(iDisp, iSurf, iSurf, iCtx);
+    eglSwapInterval(iDisp, 0);                 // VSync off jika tersedia
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_BLEND);
+    glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST);
+    glEnable(GL_TEXTURE_2D);
+    GLuint t[2]; glGenTextures(2, t); iTexWall = t[0]; iTexGame = t[1];
+    SetupTex(iTexWall); SetupTex(iTexGame);
+    }
+
+void CGlView::DoneEgl()
+    {
+    eglMakeCurrent(iDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(iDisp, iCtx); eglDestroySurface(iDisp, iSurf); eglTerminate(iDisp);
+    }
+
+void CGlView::SetOrientation(TOrientMode aEff)
+    {
+    iEff = aEff;
+    TSize s = Size();
+    glViewport(0, 0, s.iWidth, s.iHeight);   // TODO: buat ulang EGL surface bila driver mewajibkan
+    }
+
+void CGlView::UploadTexture565(GLuint aTex, const TUint16* aData, TInt aW, TInt aH)
+    {
+    glBindTexture(GL_TEXTURE_2D, aTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aW, aH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aData);
+    }
+
+// Wallpaper: file ke-N dari folder wallpapers (jpg/png), decode & skala 256x256 RGB565
+void CGlView::SetWallpaper(TInt aIndex)
+    {
+    CDir* dir = NULL;
+    if (iUi.Fs().GetDir(PsxDir(EDirWall), KEntryAttNormal, ESortByName, dir) != KErrNone || !dir) return;
+    // kumpulkan indeks file gambar (jpg/png)
+    RArray<TInt> imgs;
+    for (TInt n = 0; n < dir->Count(); n++)
+        {
+        TParse p; p.Set((*dir)[n].iName, NULL, NULL);
+        if (!p.Ext().CompareF(_L(".jpg")) || !p.Ext().CompareF(_L(".png"))) imgs.Append(n);
+        }
+    if (imgs.Count())
+        {
+        TInt want = aIndex % imgs.Count();
+        TFileName path = PsxDir(EDirWall); path.Append((*dir)[imgs[want]].iName);
+        iUi.Cfg().iWallpaper = want;
+        CFbsBitmap* bmp = NULL; TRAPD(err, bmp = LoadScaledL(iUi.Fs(), path, TSize(KWallTex, KWallTex)));
+        if (!err && bmp && bmp->SizeInPixels() == TSize(KWallTex, KWallTex))
+            {
+            bmp->LockHeap();
+            UploadTexture565(iTexWall, (const TUint16*)bmp->DataAddress(), KWallTex, KWallTex);
+            bmp->UnlockHeap();
+            }
+        else TLog::Write(_L8("Wallpaper gagal dimuat"));
+        delete bmp;
+        }
+    imgs.Close();
+    delete dir;
+    }
+
+void CGlView::ReloadStorage()
+    {
+    for (TInt i = 0; i < iLib->Count(); i++) FreeCover(iLib->At(i));
+    iCore->LoadBios(PsxBiosFile());
+    iLib->ScanL();
+    SetWallpaper(iUi.Cfg().iWallpaper);
+    }
+
+void CGlView::ShowToast(const TDesC& aText)
+    { iToast.Copy(aText.Left(Min(aText.Length(), iToast.MaxLength()))); iToastTicks = 75; }      // ~2,5 detik pada 30 FPS
+
+void CGlView::DoScreenshot()
+    {
+    TBuf<48> name; TBuf<80> msg;
+    const TInt err = iCore->TakeScreenshot(name);
+    if (err == KErrNone) { msg = iUi.I18n().T(_L8("shot_saved")); msg.Append(_L(": ")); msg.Append(name.Left(Min(name.Length(), 40))); }
+    else { msg = iUi.I18n().T(_L8("shot_failed")); msg.AppendFormat(_L(" (%d)"), err); }
+    ShowToast(msg);
+    }
+
+void CGlView::DrawToast()
+    {
+    if (iToastTicks <= 0) return;
+    iToastTicks--;
+    const TSize sz = Size();
+    SolidRect(0, sz.iHeight - 20, sz.iWidth, 20, 0, 0, 0, 0.8f);
+    iText->Draw(iToast, 4, sz.iHeight - 17, EFalse, 1.0f, 1.0f, 0.6f);
+    }
+
+void CGlView::ReleaseKeys()
+    {
+    iKeys.ClearHeld();
+    if (iCore) iCore->SetInput(0, 0);
+    }
+
+void CGlView::CycleViewMode()
+    {
+    iLib->iMode = (iLib->iMode + 1) % EViewModeCount;
+    iUi.Cfg().iViewMode = iLib->iMode;
+    iLib->iTopRow = 0;
+    }
+
+// ---------- cover ----------
+void CGlView::LoadCover(TGameEntry& g)
+    {
+    g.iCoverTried = ETrue;
+    TFileName path;
+    if (!iLib->CoverPath(g, g.iCoverVar, path)) return;
+    CFbsBitmap* bmp = NULL; TRAPD(err, bmp = LoadScaledL(iUi.Fs(), path, TSize(KCoverTex, KCoverTex)));
+    if (err || !bmp || bmp->SizeInPixels() != TSize(KCoverTex, KCoverTex)) { TLog::Write(_L8("Cover gagal dimuat")); delete bmp; return; }
+    GLuint t; glGenTextures(1, &t); SetupTex(t);
+    bmp->LockHeap();
+    UploadTexture565(t, (const TUint16*)bmp->DataAddress(), KCoverTex, KCoverTex);
+    bmp->UnlockHeap();
+    delete bmp;
+    g.iCoverTex = t;
+    }
+
+void CGlView::FreeCover(TGameEntry& g)
+    {
+    if (g.iCoverTex) { GLuint t = g.iCoverTex; glDeleteTextures(1, &t); g.iCoverTex = 0; }
+    g.iCoverTried = EFalse;
+    }
+
+void CGlView::DrawCover(TGameEntry& g, TInt x, TInt y, TInt w, TInt h, TBool aSel)
+    {
+    if (aSel) SolidRect(x - 2, y - 2, w + 4, h + 4, 0.2f, 0.7f, 1.0f, 1.0f);   // bingkai pilihan
+    if (g.iCoverTex)
+        { glBindTexture(GL_TEXTURE_2D, g.iCoverTex); glColor4f(1,1,1,1); QuadPx(x, y, w, h, 0, 0, 1, 1); }
+    else
+        { SolidRect(x, y, w, h, 0.18f, 0.18f, 0.22f, 1.0f); iText->Draw(_L("No cover"), x + 3, y + h/2 - 6, EFalse, 0.7f, 0.7f, 0.7f); }
+    }
+
+// ---------- gambar ----------
+TInt CGlView::Tick(TAny* aThis)
+    {
+    CGlView* v = (CGlView*)aThis;
+    if (!v->iBusy) { v->iBusy = ETrue; v->DrawScene(); v->iBusy = EFalse; }
+    return 1;
+    }
+
+void CGlView::DrawScene()
+    {
+    iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
+    const TSize sz = Size();
+    glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);   // piksel, kiri-atas = (0,0)
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    if (iEff == EOrientLandscapeFlip)                                 // landscape terbalik 180 derajat
+        { glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0); }
+    switch (iScreen)
+        {
+        case EScrGame:    DrawGame();    break;
+        case EScrKeyMap:  DrawKeyMap();  break;
+        case EScrLibrary: DrawLibrary(); break;
+        default:          DrawMenu();    break;
+        }
+    DrawToast();
+    eglSwapBuffers(iDisp, iSurf);
+    }
+
+void CGlView::DrawMenu()
+    {
+    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
+    QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
+    SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
+    iText->Draw(_L("N-PSX"), W/10 + 8, 10, ETrue, 1, 1, 1);
+    const TInt rowH = 22, top = 34, vis = Max(1, (H - top - 12) / rowH);
+    TInt first = Max(0, Min(iSel - vis/2, KMenuCount - vis));
+    for (TInt i = first; i < Min(KMenuCount, first + vis); i++)
+        {
+        TInt y = top + (i - first) * rowH;
+        if (i == iSel) SolidRect(W/10 + 4, y - 2, W - W/5 - 8, rowH - 2, 0.15f, 0.45f, 0.85f, 0.7f);
+        TPtrC8 key((const TUint8*)KMenuKeys[i]);
+        TBuf<64> label(iUi.I18n().T(key));
+        if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
+            { label.Append(_L(": ")); label.Append(iUi.I18n().T(iUi.Cfg().iCpuMode == ECpuInterp ? _L8("cpu_interp") : _L8("cpu_blocks"))); }
+        iText->Draw(label, W/10 + 10, y + 1, i == iSel, 1, 1, 1);
+        }
+    }
+
+TInt CGlView::LibCols()
+    {
+    const TSize sz = Size(); TInt c, r;
+    iLib->GridDims(iLib->iMode, sz.iWidth > sz.iHeight, c, r);
+    return c;
+    }
+
+void CGlView::DrawLibrary()
+    {
+    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
+    const TInt hdr = 20, ftr = 44;
+    glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.35f, 0.35f, 0.35f, 1);
+    QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);   // wallpaper redup
+    glColor4f(1, 1, 1, 1);
+    SolidRect(0, 0, W, hdr, 0, 0, 0, 0.75f);
+    iText->Draw(_L("N-PSX"), 4, 2, ETrue, 1, 1, 1);
+    TBuf<8> lbl; ModeLabel(iLib->iMode, lbl);
+    iText->Draw(lbl, W - 46, 3, EFalse, 0.6f, 0.8f, 1.0f);
+    const TInt count = iLib->Count();
+    if (!count) { iText->Draw(iUi.I18n().T(_L8("no_games")), 8, hdr + 20, EFalse, 1, 1, 1); return; }
+
+    TInt cols, rows, first, last;
+    const TInt areaH = H - hdr - ftr;
+    if (iLib->iMode == EViewList)
+        {
+        const TInt rowH = 52; rows = Max(1, areaH / rowH);
+        iLib->EnsureVisible(1, rows);
+        first = iLib->iTopRow; last = Min(first + rows, count) - 1;
+        for (TInt i = first; i <= last; i++)
+            {
+            TGameEntry& g = iLib->At(i); const TInt y = hdr + (i - first) * rowH;
+            if (i == iLib->iSel) SolidRect(0, y, W, rowH, 0.15f, 0.45f, 0.85f, 0.55f);
+            DrawCover(g, 6, y + 4, rowH - 8, rowH - 8, i == iLib->iSel);          // cover di kiri
+            TBuf<64> l1, l2, l3; iLib->FormatInfo(g, iUi.I18n().T(_L8("states")), l1, l2, l3);
+            iText->Draw(l1, rowH + 6, y + 4,  ETrue,  1, 1, 1);                    // info di kanan
+            iText->Draw(l2, rowH + 6, y + 20, EFalse, 0.85f, 0.85f, 0.85f);
+            iText->Draw(l3, rowH + 6, y + 34, EFalse, 0.85f, 0.85f, 0.85f);
+            }
+        }
+    else
+        {
+        iLib->GridDims(iLib->iMode, land, cols, rows);
+        const TInt cw = W / cols, ch = areaH / rows, side = Min(cw, ch) - 6;
+        iLib->EnsureVisible(cols, rows);
+        first = iLib->iTopRow * cols; last = Min(first + cols * rows, count) - 1;
+        for (TInt i = first; i <= last; i++)
+            {
+            const TInt rel = i - first, r = rel / cols, c = rel % cols;
+            DrawCover(iLib->At(i), c * cw + (cw - side)/2, hdr + r * ch + (ch - side)/2, side, side, i == iLib->iSel);
+            }
+        }
+    // footer: info game terpilih
+    SolidRect(0, H - ftr, W, ftr, 0, 0, 0, 0.8f);
+    { TBuf<64> l1, l2, l3; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
+      iText->Draw(l1, 4, H - ftr + 2,  ETrue,  1, 1, 1);
+      iText->Draw(l2, 4, H - ftr + 16, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(l3, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f); }
+    // lepas cover di luar layar, muat satu cover per frame (hindari tersendat)
+    for (TInt i = 0; i < count; i++) if (i < first || i > last) FreeCover(iLib->At(i));
+    for (TInt i = first; i <= last; i++)
+        { TGameEntry& g = iLib->At(i); if (!g.iCoverTex && !g.iCoverTried) { LoadCover(g); break; } }
+    }
+
+// Layar pemetaan: 14 tombol PS1 + "kembalikan bawaan" + "rotasi D-pad"
+void CGlView::DrawKeyMap()
+    {
+    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.45f, 0.45f, 0.45f, 1);
+    QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
+    glColor4f(1, 1, 1, 1);
+    SolidRect(0, 0, W, 20, 0, 0, 0, 0.75f);
+    iText->Draw(iUi.I18n().T(_L8("keymap")), 4, 2, ETrue, 1, 1, 1);
+    const TInt rows = CInputMap::KButtons + 2, rowH = 16, top = 24, vis = Max(1, (H - top - 18) / rowH);
+    const TInt first = Max(0, Min(iMapSel - vis / 2, rows - vis));
+    for (TInt i = first; i < Min(rows, first + vis); i++)
+        {
+        const TInt y = top + (i - first) * rowH;
+        if (i == iMapSel) SolidRect(0, y - 1, W, rowH, 0.15f, 0.45f, 0.85f, 0.65f);
+        TBuf<64> line;
+        if (i < CInputMap::KButtons)
+            {
+            const TInt btn = CInputMap::ButtonOrder(i); const char* nm = CInputMap::ButtonName(btn);
+            TBuf<40> keys; TInt ks[8]; TInt n = iKeys.KeysFor(btn, ks, 8);
+            for (TInt k = 0; k < n; k++) { TBuf<16> kn; KeyName(ks[k], kn); if (k) keys.Append(_L(", ")); if (keys.Length() + kn.Length() < 38) keys.Append(kn); }
+            if (n == 0) keys = _L("-");
+            TBuf<16> label; label.Copy(TPtrC8((const TUint8*)nm));
+            if (iMapWait && i == iMapSel) line.Format(_L("%S: ..."), &label); else line.Format(_L("%S:  %S"), &label, &keys);
+            }
+        else if (i == CInputMap::KButtons) line = iUi.I18n().T(_L8("reset_default"));
+        else line.Format(_L("%S: %d"), &iUi.I18n().T(_L8("dpad_rot")), iKeys.Rotation() * 90);
+        iText->Draw(line, 6, y, i == iMapSel, 1, 1, 1);
+        }
+    if (iMapWait) { TBuf<48> msg(iUi.I18n().T(_L8("press_key"))); iText->Draw(msg, 6, H - 16, ETrue, 1.0f, 0.85f, 0.2f); }
+    }
+
+void CGlView::DrawGame()
+    {
+    const TSize sz = Size();
+    iCore->RunFrame();       // memanggil PresentFrame() lewat sink
+    glBindTexture(GL_TEXTURE_2D, iTexGame); glColor4f(1,1,1,1);
+    QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
+    }
+
+void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
+    { iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; UploadTexture565(iTexGame, aRgb565, aTexW, aTexH); }
+
+void CGlView::StartSelectedGame()
+    {
+    if (!iLib->Count()) return;
+    TGameEntry& g = iLib->At(iLib->iSel);
+    iCore->LoadDisc(g.iPath);
+    TLog::Write(_L8("Game dipilih"));
+    ReleaseKeys();
+    iScreen = EScrGame;
+    }
+
+// ---------- tombol ----------
+TKeyResponse CGlView::KeyMapKey(const TKeyEvent& aKey, TEventCode aType)
+    {
+    const TInt rows = CInputMap::KButtons + 2;
+    if (iMapWait)                                                          // menunggu tombol baru untuk baris terpilih
+        {
+        if (aType == EEventKeyDown)
+            {
+            if (aKey.iScanCode == EStdKeyDevice1) iMapWait = EFalse;       // soft kanan = batal
+            else { iKeys.Rebind(CInputMap::ButtonOrder(iMapSel), aKey.iScanCode); InputSave(iUi.Fs(), iKeys); iMapWait = EFalse; }
+            }
+        return EKeyWasConsumed;
+        }
+    if (aType != EEventKey) return EKeyWasConsumed;
+    if (aKey.iScanCode == EStdKeyDevice1) { InputSave(iUi.Fs(), iKeys); iScreen = EScrMenu; return EKeyWasConsumed; }
+    switch (aKey.iCode)
+        {
+        case EKeyUpArrow:   iMapSel = (iMapSel + rows - 1) % rows; break;
+        case EKeyDownArrow: iMapSel = (iMapSel + 1) % rows; break;
+        case EKeyOK: case EKeyEnter:
+            if (iMapSel < CInputMap::KButtons) iMapWait = ETrue;
+            else if (iMapSel == CInputMap::KButtons) { InputDefaults(iKeys); InputSave(iUi.Fs(), iKeys); }
+            else { iKeys.SetRotation(iKeys.Rotation() + 1); InputSave(iUi.Fs(), iKeys); }
+            break;
+        default: return EKeyWasNotConsumed;
+        }
+    return EKeyWasConsumed;
+    }
+
+TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
+    {
+    if (iScreen == EScrGame)                                               // permainan: tekan & lepas dipetakan ke pad PS1
+        {
+        if (aType == EEventKeyDown)
+            {
+            const TInt act = iKeys.KeyDown(aKey.iScanCode);
+            if (act == EActMenu) { ReleaseKeys(); iScreen = EScrLibrary; }
+            else if (act == EActShot) DoScreenshot();
+            else iCore->SetInput(0, iKeys.Mask());
+            }
+        else if (aType == EEventKeyUp) { iKeys.KeyUp(aKey.iScanCode); iCore->SetInput(0, iKeys.Mask()); }
+        return EKeyWasConsumed;
+        }
+    if (iScreen == EScrKeyMap) return KeyMapKey(aKey, aType);
+    if (aType != EEventKey) return EKeyWasNotConsumed;
+    if (iScreen == EScrLibrary)
+        {
+        const TBool list = (iLib->iMode == EViewList);
+        const TInt cols = list ? 1 : LibCols();
+        if (aKey.iScanCode == EStdKeyDevice1) { iScreen = EScrMenu; return EKeyWasConsumed; }      // soft kanan = menu
+        switch (aKey.iCode)
+            {
+            case EKeyUpArrow:    iLib->Move(-cols); break;
+            case EKeyDownArrow:  iLib->Move(cols);  break;
+            case EKeyLeftArrow:  iLib->Move(list ? -5 : -1); break;
+            case EKeyRightArrow: iLib->Move(list ? 5 : 1);   break;
+            case '*':            CycleViewMode(); break;                                           // ganti mode tampilan
+            case '#':            if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } break;
+            case EKeyOK: case EKeyEnter: StartSelectedGame(); break;
+            default: return EKeyWasNotConsumed;
+            }
+        return EKeyWasConsumed;
+        }
+    // ----- menu utama -----
+    CPsxAppUi& ui = iUi;
+    switch (aKey.iCode)
+        {
+        case EKeyUpArrow:   iSel = (iSel + KMenuCount - 1) % KMenuCount; break;
+        case EKeyDownArrow: iSel = (iSel + 1) % KMenuCount; break;
+        case EKeyLeftArrow: SetWallpaper(ui.Cfg().iWallpaper + 1); break;
+        case EKeyOK: case EKeyEnter:
+            {
+            TPtrC8 k((const TUint8*)KMenuKeys[iSel]);
+            if      (k == _L8("play"))        { if (iCore->GameName().Length()) { ReleaseKeys(); iScreen = EScrGame; } else iScreen = EScrLibrary; }
+            else if (k == _L8("load_game"))   iScreen = EScrLibrary;
+            else if (k == _L8("view_mode"))   CycleViewMode();
+            else if (k == _L8("keymap"))      { iMapSel = 0; iMapWait = EFalse; iScreen = EScrKeyMap; }
+            else if (k == _L8("screenshot"))  DoScreenshot();
+            else if (k == _L8("cpu_mode"))                                  // Interpreter <-> Cache blok (Dynarec ARM belum tersedia, dilewati)
+                {
+                ui.Cfg().iCpuMode = (ui.Cfg().iCpuMode == ECpuInterp) ? ECpuBlocks : ECpuInterp;
+                iCore->SetCpuMode(ui.Cfg().iCpuMode);
+                TBuf<80> msg(ui.I18n().T(_L8("cpu_mode"))); msg.Append(_L(": ")); msg.Append(ui.I18n().T(ui.Cfg().iCpuMode == ECpuInterp ? _L8("cpu_interp") : _L8("cpu_blocks")));
+                ShowToast(msg);
+                }
+            else if (k == _L8("storage"))     ui.CycleDrive();
+            else if (k == _L8("save_state"))  StateSave(ui.Fs(), *iCore, iSlot);
+            else if (k == _L8("load_state"))  StateLoad(ui.Fs(), *iCore, iSlot);
+            else if (k == _L8("cheats"))      { RArray<TUint32> a; RArray<TUint16> v;
+                                                CheatsLoad(ui.Fs(), iCore->GameName(), a, v); iCore->SetCheats(a, v); a.Close(); v.Close(); }
+            else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }
+            else if (k == _L8("wallpaper"))   SetWallpaper(ui.Cfg().iWallpaper + 1);
+            else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 4));
+            else if (k == _L8("language"))    { /* siklus en -> id -> ... lalu muat ulang CI18n dan iText->Reset() */ }
+            else if (k == _L8("send_log"))    TLog::SendL();
+            else if (k == _L8("exit"))        ui.HandleCommandL(ECmdExit);
+            // "multiplayer": tampilkan submenu Wi-Fi/Bluetooth lalu panggil CNetplay::Start
+            break;
+            }
+        default: return EKeyWasNotConsumed;
+        }
+    return EKeyWasConsumed;
+    }

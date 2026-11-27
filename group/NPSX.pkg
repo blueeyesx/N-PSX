@@ -1,0 +1,11 @@
+&EN
+#{"N-PSX"},(0xE0A1B2C3),1,0,0
+%{"N-PSX"}
+:"NPSX"
+[0x101F7961], 0, 0, 0, {"S60ProductID"}
+"\epoc32\release\gcce\urel\NPSX.exe"-"!:\sys\bin\NPSX.exe"
+"\epoc32\data\z\resource\apps\NPSX.rsc"-"!:\resource\apps\NPSX.rsc"
+"\epoc32\data\z\private\10003a3f\apps\NPSX_reg.rsc"-"!:\private\10003a3f\apps\NPSX_reg.rsc"
+"..\icon\NPSX.mif"-"!:\resource\apps\NPSX.mif"
+"..\lang\en.txt"-"E:\PSX\lang\en.txt"
+"..\lang\id.txt"-"E:\PSX\lang\id.txt"
