@@ -23,7 +23,7 @@ jobs:
 
     env:
       WINEPREFIX: /home/runner/.wine
-      WINEDEBUG: -all
+      WINEDEBUG: err+all
       DISPLAY: ':99'
 
     steps:
@@ -40,6 +40,7 @@ jobs:
             wine32:i386 \
             wine64 \
             xvfb \
+            file \
             build-essential \
             perl \
             make \
@@ -146,7 +147,7 @@ jobs:
 
           extract_archives "$DL_DIR" "$SDK_DIR"
 
-          # Jika GCCE atau Perl ada di release terpisah pada repo SDK yang sama, unduh semua release toolchain/perl
+          # Unduh release tambahan jika GCCE atau Perl terpisah
           if ! find "$SDK_DIR" -iname "arm-none-symbianelf-gcc*" | grep -q . || ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
             EXTRA_TAGS=$(echo "$RELEASES_JSON" | jq -r --arg main_tag "$TARGET_TAG" '
               .[] | select(.tag_name != $main_tag) | select(.assets[]?.name | test("gcce|arm|toolchain|perl|activeperl"; "i")) | .tag_name
@@ -173,21 +174,6 @@ jobs:
             mv "$EPOC32_PATH" "$PARENT_DIR/epoc32"
           fi
 
-          # Jika perl.exe belum ada di dalam paket SDK, unduh Strawberry Perl 32-bit portable (kompatibel penuh dengan Wine32/64)
-          if ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
-            echo "perl.exe tidak ditemukan di arsip SDK; mengunduh Strawberry Perl 32-bit portable..."
-            mkdir -p "$SDK_DIR/strawberry-perl"
-            PERL_URL=$(curl -sL -H "Authorization: Bearer $GH_TOKEN" \
-              "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases?per_page=10" \
-              | jq -r '.[].assets[] | select(.name | test("32bit-portable\\.zip$"; "i")) | .browser_download_url' | head -n 1)
-            if [ -z "$PERL_URL" ] || [ "$PERL_URL" = "null" ]; then
-              PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_53211_32bit/strawberry-perl-5.32.1.1-32bit-portable.zip"
-            fi
-            echo "Mengunduh Perl dari: $PERL_URL"
-            curl -fL "$PERL_URL" -o "$DL_DIR/strawberry-perl.zip"
-            unzip -q -o "$DL_DIR/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
-          fi
-
           echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
           echo "SDK_PARENT=$PARENT_DIR" >> "$GITHUB_ENV"
           echo "EPOCROOT=$PARENT_DIR/" >> "$GITHUB_ENV"
@@ -195,12 +181,29 @@ jobs:
           echo "Struktur direktori SDK terdeteksi:"
           find "$SDK_DIR" -maxdepth 3 -type d
 
-      - name: Configure Wine Drive S:, PATH & Optional SDK Plugins
+      - name: Configure Wine Drive S:, Verify Perl/GCCE & Prepare Project
+        env:
+          GH_TOKEN: ${{ secrets.SDKT }}
         run: |
           set -euo pipefail
 
           Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
           sleep 2
+
+          # Periksa arsitektur GCCE untuk menentukan prefix Wine (win32 jika PE32, default jika PE32+)
+          GCC_EXE=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
+          if [ -z "$GCC_EXE" ]; then
+            echo "::error::arm-none-symbianelf-gcc.exe (GCCE) tidak ditemukan di dalam $SDK_DIR!"
+            exit 1
+          fi
+
+          GCC_INFO=$(file "$GCC_EXE")
+          echo "Info binary GCCE: $GCC_INFO"
+          if echo "$GCC_INFO" | grep -q "PE32 executable"; then
+            export WINEARCH=win32
+            echo "WINEARCH=win32" >> "$GITHUB_ENV"
+          fi
+
           wineboot --init >/dev/null 2>&1 || true
 
           # Siapkan drive S: -> $SDK_PARENT agar \epoc32\... dan EPOCROOT=\ bekerja persis seperti Windows
@@ -208,7 +211,7 @@ jobs:
           rm -f "$WINEPREFIX/dosdevices/s:"
           ln -s "$SDK_PARENT" "$WINEPREFIX/dosdevices/s:"
 
-          # Salin proyek ke dalam $SDK_PARENT/project sehingga berada di drive S:\project
+          # Salin proyek ke $SDK_PARENT/project (S:\project)
           rm -rf "$SDK_PARENT/project"
           mkdir -p "$SDK_PARENT/project"
           cp -a "$GITHUB_WORKSPACE"/. "$SDK_PARENT/project/"
@@ -218,7 +221,6 @@ jobs:
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
             [ -f "$INC_DIR/rrsensorapi.h" ] && [ ! -e "$INC_DIR/RRSensorApi.h" ] && ln -s rrsensorapi.h "$INC_DIR/RRSensorApi.h"
 
-            # Jika plugin opsional Forum Nokia RRSensorApi tidak ada di SDK, buat stub aman
             if [ ! -e "$INC_DIR/RRSensorApi.h" ] && [ ! -e "$INC_DIR/rrsensorapi.h" ]; then
               echo "RRSensorApi.h tidak ditemukan di SDK; membuat header stub & menyesuaikan NPSX.mmp..."
               printf '#ifndef RRSENSORAPI_H\r\n#define RRSENSORAPI_H\r\n#endif\r\n' > "$INC_DIR/RRSensorApi.h"
@@ -226,56 +228,59 @@ jobs:
             fi
           fi
 
-          to_win_path() {
-            local linux_path="$1"
-            if [[ "$linux_path" == "$SDK_PARENT"* ]]; then
-              local rel="${linux_path#$SDK_PARENT}"
-              rel="${rel#/}"
-              if [ -z "$rel" ]; then
-                echo "S:\\"
-              else
-                echo "S:\\${rel//\//\\}"
-              fi
+          # Uji setiap kandidat perl.exe di SDK secara langsung lewat Wine
+          WORKING_PERL=""
+          while IFS= read -r cand; do
+            [ -z "$cand" ] && continue
+            echo "Menguji kandidat Perl: $cand ($(file -b "$cand"))"
+            if wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>/dev/null | grep -q "PERL_WINE_OK"; then
+              WORKING_PERL="$cand"
+              echo "Kandidat Perl berhasil dijalankan di Wine: $WORKING_PERL"
+              break
             else
-              echo "Z:${linux_path//\//\\}"
+              echo "::warning::Kandidat Perl gagal dijalankan di Wine: $cand"
             fi
-          }
+          done < <(find "$SDK_DIR" -type f -iname "perl.exe")
 
-          # Verifikasi keberadaan perl.exe dan arm-none-symbianelf-gcc.exe secara langsung
-          PERL_EXE=$(find "$SDK_DIR" -type f -iname "perl.exe" | head -n 1)
-          GCC_EXE=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
+          # Jika belum ada perl.exe yang berjalan di Wine, unduh Strawberry Perl 32-bit portable
+          if [ -z "$WORKING_PERL" ]; then
+            echo "Mengunduh Strawberry Perl 32-bit portable yang self-contained..."
+            mkdir -p "$SDK_DIR/strawberry-perl"
+            PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_53211_32bit/strawberry-perl-5.32.1.1-32bit-portable.zip"
+            curl -fL "$PERL_URL" -o "$HOME/strawberry-perl.zip"
+            unzip -q -o "$HOME/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
+            WORKING_PERL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "perl.exe" | head -n 1)
 
-          if [ -z "$PERL_EXE" ]; then
-            echo "::error::perl.exe tidak ditemukan di dalam $SDK_DIR!"
-            exit 1
+            if [ -z "$WORKING_PERL" ] || ! wine "$WORKING_PERL" -e 'print "PERL_WINE_OK\n"' | grep -q "PERL_WINE_OK"; then
+              echo "::error::Gagal menjalankan Strawberry Perl di Wine!"
+              exit 1
+            fi
+            echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
           fi
-          if [ -z "$GCC_EXE" ]; then
-            echo "::error::arm-none-symbianelf-gcc.exe tidak ditemukan di dalam $SDK_DIR!"
-            exit 1
-          fi
 
-          PERL_WIN_DIR=$(to_win_path "$(dirname "$PERL_EXE")")
-          GCC_WIN_DIR=$(to_win_path "$(dirname "$GCC_EXE")")
-          echo "perl.exe ditemukan: $PERL_EXE -> $PERL_WIN_DIR"
-          echo "GCCE ditemukan: $GCC_EXE -> $GCC_WIN_DIR"
+          # Uji GCCE secara langsung lewat Wine
+          echo "Menguji GCCE di Wine: $GCC_EXE"
+          wine "$GCC_EXE" --version
 
-          # Kumpulkan semua direktori tool & compiler Windows di $SDK_DIR
-          WIN_PATHS="${PERL_WIN_DIR};${GCC_WIN_DIR};S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin"
+          # Buat symlink pendek langsung di S:\ (S:\wperl dan S:\wgcce) agar PATH selalu pendek dan valid
+          rm -rf "$SDK_PARENT/wperl" "$SDK_PARENT/wgcce"
+          ln -s "$(dirname "$WORKING_PERL")" "$SDK_PARENT/wperl"
+          ln -s "$(dirname "$GCC_EXE")" "$SDK_PARENT/wgcce"
+
+          # Kumpulkan folder tool tambahan di S:\epoc32
+          EXTRA_WIN_PATHS=""
           while IFS= read -r tool_dir; do
             [ -z "$tool_dir" ] && continue
-            WIN_DIR=$(to_win_path "$tool_dir")
-            case ";$WIN_PATHS;" in
-              *";$WIN_DIR;"*) ;;
-              *) WIN_PATHS="${WIN_PATHS};${WIN_DIR}" ;;
-            esac
-          done < <(find "$SDK_DIR" -type f \( \
-            -iname "bldmake.bat" -o -iname "bldmake.pl" -o \
-            -iname "perl.exe" -o -iname "make.exe" -o \
-            -iname "arm-none-symbianelf-gcc.exe" -o \
-            -iname "makesis.exe" -o -iname "signsis.exe" -o \
-            -iname "mifconv.exe" -o -iname "rcomp.exe" -o -iname "elf2e32.exe" \
+            if [[ "$tool_dir" == "$SDK_PARENT"* ]]; then
+              REL_PATH="${tool_dir#$SDK_PARENT}"
+              REL_PATH="${REL_PATH#/}"
+              [ -n "$REL_PATH" ] && EXTRA_WIN_PATHS="${EXTRA_WIN_PATHS};S:\\${REL_PATH//\//\\}"
+            fi
+          done < <(find "$SDK_PARENT" -maxdepth 4 -type f \( \
+            -iname "bldmake.bat" -o -iname "make.exe" -o -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "rcomp.exe" -o -iname "elf2e32.exe" \
           \) -exec dirname {} \; | sort -u)
 
+          WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS}"
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
@@ -295,11 +300,11 @@ jobs:
           cd \project\icon
           mifconv.exe NPSX.mif /c32 NPSX.svg
           EOF
+            sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_mif.bat"
             sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
 
             wine cmd /c "S:\\step_mif.bat" || true
 
-            # Fallback otomatis via Python jika mifconv.exe tidak ada atau gagal
             if [ ! -s "$PROJ_ICON_DIR/NPSX.mif" ]; then
               echo "Membuat NPSX.mif (format S60v3 SVG MIF v2) via Python..."
               python3 - "$PROJ_ICON_DIR/NPSX.svg" "$PROJ_ICON_DIR/NPSX.mif" << 'PYEOF'
@@ -338,13 +343,14 @@ jobs:
           cat > "$SDK_PARENT/step_build.bat" << EOF
           @echo off
           set EPOCROOT=\
-          set PATH=${WIN_SDK_PATH};%PATH%
+          set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           S:
           cd \project\group
-          echo === Mengecek versi Perl dan GCCE ===
-          perl.exe -v
+          echo === Versi Perl ===
+          S:\wperl\perl.exe -v
           if errorlevel 1 exit /b %errorlevel%
-          arm-none-symbianelf-gcc.exe --version
+          echo === Versi GCCE ===
+          S:\wgcce\arm-none-symbianelf-gcc.exe --version
           if errorlevel 1 exit /b %errorlevel%
           echo === Menjalankan bldmake bldfiles ===
           call bldmake.bat bldfiles
@@ -353,6 +359,7 @@ jobs:
           call .\abld.bat build gcce urel
           if errorlevel 1 exit /b %errorlevel%
           EOF
+          sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_build.bat"
           sed -i 's/$/\r/' "$SDK_PARENT/step_build.bat"
 
           wine cmd /c "S:\\step_build.bat"
@@ -398,7 +405,7 @@ jobs:
           cat > "$SDK_PARENT/step_pkg.bat" << EOF
           @echo off
           set EPOCROOT=\
-          set PATH=${WIN_SDK_PATH};%PATH%
+          set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           S:
           cd \project\group
           makesis.exe NPSX.pkg S:\project\out\NPSX.sis
@@ -406,6 +413,7 @@ jobs:
           ${SIGN_CMD}
           if errorlevel 1 exit /b %errorlevel%
           EOF
+          sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_pkg.bat"
           sed -i 's/$/\r/' "$SDK_PARENT/step_pkg.bat"
 
           wine cmd /c "S:\\step_pkg.bat"
