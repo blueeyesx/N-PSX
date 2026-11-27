@@ -1,0 +1,233 @@
+name: Build S60v3.1 FP1 SIS/SISX (Ubuntu)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag release di blueeyesx/SDK-Symbian-S60 (kosongkan untuk otomatis cari S60v3.1 / FP1)'
+        required: false
+        default: ''
+      sdk_asset_pattern:
+        description: 'Filter nama file asset SDK (regex/kata kunci, misal: S60_3rd_FP1 atau S60v3)'
+        required: false
+        default: '3rd.*FP1|3\.1|S60v3|FP1'
+
+jobs:
+  build-sis:
+    name: Build Symbian S60v3.1 FP1 (GCCE UREL)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu & 32-bit Symbian Toolchain Dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            perl \
+            make \
+            unzip \
+            p7zip-full \
+            zstd \
+            xz-utils \
+            openssl \
+            ca-certificates \
+            curl \
+            jq \
+            libc6:i386 \
+            libstdc++6:i386 \
+            zlib1g:i386 \
+            libgcc-s1:i386
+
+      - name: Download & Extract Symbian S60v3.1 FP1 SDK
+        env:
+          GH_TOKEN: ${{ secrets.SDK_TOKEN }}
+          SDK_REPO: blueeyesx/SDK-Symbian-S60
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ASSET_PATTERN: ${{ inputs.sdk_asset_pattern || '3rd.*FP1|3\.1|S60v3|FP1' }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Secret SDK_TOKEN belum diatur di Settings -> Secrets and variables -> Actions!"
+            exit 1
+          fi
+
+          SDK_DIR="$HOME/symbian-sdk"
+          DL_DIR="$HOME/sdk-downloads"
+          mkdir -p "$SDK_DIR" "$DL_DIR"
+
+          echo "Mengambil daftar release dari $SDK_REPO..."
+          RELEASES_JSON=$(gh api "repos/$SDK_REPO/releases?per_page=30")
+
+          if [ -n "$RELEASE_TAG" ]; then
+            TARGET_TAG="$RELEASE_TAG"
+          else
+            TARGET_TAG=$(echo "$RELEASES_JSON" | jq -r --arg pat "$ASSET_PATTERN" '
+              (map(select(.assets[]?.name | test($pat; "i"))) | .[0].tag_name) // .[0].tag_name
+            ')
+          fi
+
+          if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "null" ]; then
+            echo "::error::Tidak ditemukan release pada $SDK_REPO."
+            exit 1
+          fi
+
+          echo "Menggunakan release tag: $TARGET_TAG"
+          ASSETS=$(echo "$RELEASES_JSON" | jq -r --arg tag "$TARGET_TAG" '
+            .[] | select(.tag_name == $tag) | .assets[].name
+          ')
+          echo "Daftar asset pada release $TARGET_TAG:"
+          echo "$ASSETS"
+
+          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|gnupoc" || true)
+          if [ -z "$MATCHED_ASSETS" ]; then
+            echo "Tidak ada asset spesifik cocok pola; mengunduh semua asset dari release $TARGET_TAG..."
+            gh release download "$TARGET_TAG" --repo "$SDK_REPO" --dir "$DL_DIR"
+          else
+            while IFS= read -r asset; do
+              [ -z "$asset" ] && continue
+              echo "Mengunduh asset: $asset"
+              gh release download "$TARGET_TAG" --repo "$SDK_REPO" --pattern "$asset" --dir "$DL_DIR"
+            done <<< "$MATCHED_ASSETS"
+          fi
+
+          cd "$DL_DIR"
+          for f in *; do
+            [ -f "$f" ] || continue
+            echo "Mengekstrak $f ..."
+            case "$f" in
+              *.tar.gz|*.tgz)   tar -xzf "$f" -C "$SDK_DIR" ;;
+              *.tar.xz|*.txz)   tar -xJf "$f" -C "$SDK_DIR" ;;
+              *.tar.bz2|*.tbz2) tar -xjf "$f" -C "$SDK_DIR" ;;
+              *.tar.zst)        tar --zstd -xf "$f" -C "$SDK_DIR" ;;
+              *.tar)            tar -xf "$f" -C "$SDK_DIR" ;;
+              *.zip)            unzip -q -o "$f" -d "$SDK_DIR" ;;
+              *.7z)             7z x -y "$f" -o"$SDK_DIR" >/dev/null ;;
+              *)                echo "Melewati file non-arsip: $f" ;;
+            esac
+          done
+
+          EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
+          if [ -z "$EPOC32_PATH" ]; then
+            echo "::error::Folder epoc32 tidak ditemukan setelah ekstraksi SDK di $SDK_DIR"
+            find "$SDK_DIR" -maxdepth 3
+            exit 1
+          fi
+
+          PARENT_DIR=$(dirname "$EPOC32_PATH")
+          BASE_NAME=$(basename "$EPOC32_PATH")
+          if [ "$BASE_NAME" != "epoc32" ]; then
+            mv "$EPOC32_PATH" "$PARENT_DIR/epoc32"
+          fi
+
+          EPOCROOT_VAL="$PARENT_DIR/"
+          echo "EPOCROOT terdeteksi: $EPOCROOT_VAL"
+          echo "EPOCROOT=$EPOCROOT_VAL" >> "$GITHUB_ENV"
+
+          for tool_bin in $(find "$SDK_DIR" -type f \( -name "bldmake" -o -name "makesis" -o -name "arm-none-symbianelf-gcc" -o -name "mifconv" \) -exec dirname {} \; | sort -u); do
+            echo "Menambahkan ke PATH: $tool_bin"
+            chmod +x "$tool_bin"/* 2>/dev/null || true
+            echo "$tool_bin" >> "$GITHUB_PATH"
+          done
+
+          if [ -d "${EPOCROOT_VAL}epoc32/tools" ]; then
+            chmod +x "${EPOCROOT_VAL}epoc32/tools"/* 2>/dev/null || true
+            echo "${EPOCROOT_VAL}epoc32/tools" >> "$GITHUB_PATH"
+          fi
+
+      - name: Normalize Case-Sensitive Symbian Headers (Linux Compatibility)
+        run: |
+          set -euo pipefail
+          INC_DIR="${EPOCROOT}epoc32/include"
+          if [ -d "$INC_DIR" ]; then
+            find "$INC_DIR" -maxdepth 2 -type f -name "*.h" | while IFS= read -r hdr; do
+              dir=$(dirname "$hdr")
+              base=$(basename "$hdr")
+              lower=$(echo "$base" | tr '[:upper:]' '[:lower:]')
+              if [ "$base" != "$lower" ] && [ ! -e "$dir/$lower" ]; then
+                ln -s "$base" "$dir/$lower"
+              fi
+            done
+            [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
+            [ -f "$INC_DIR/rrsensorapi.h" ] && [ ! -e "$INC_DIR/RRSensorApi.h" ] && ln -s rrsensorapi.h "$INC_DIR/RRSensorApi.h"
+          fi
+
+          echo "Verifikasi toolchain:"
+          which bldmake || true
+          which makesis || true
+          which signsis || true
+          which mifconv || true
+          which arm-none-symbianelf-gcc || true
+
+      - name: Build MIF Icon from SVG
+        run: |
+          set -euo pipefail
+          if [ -f "icon/NPSX.svg" ]; then
+            cd icon
+            mifconv NPSX.mif /c32 NPSX.svg
+            ls -lh NPSX.mif
+          fi
+
+      - name: Compile S60v3.1 FP1 Binary (GCCE UREL)
+        run: |
+          set -euo pipefail
+          cd group
+          bldmake bldfiles
+          abld build gcce urel
+
+          echo "Memeriksa hasil kompilasi di ${EPOCROOT}epoc32/release/gcce/urel/ ..."
+          ls -lh "${EPOCROOT}epoc32/release/gcce/urel/NPSX.exe"
+          ls -lh "${EPOCROOT}epoc32/data/z/resource/apps/NPSX.rsc"
+          ls -lh "${EPOCROOT}epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc"
+
+      - name: Package SIS & Self-Sign SISX
+        env:
+          SIS_CERT: ${{ secrets.SIS_CERT }}
+          SIS_KEY: ${{ secrets.SIS_KEY }}
+          SIS_KEY_PASS: ${{ secrets.SIS_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$GITHUB_WORKSPACE/release-output"
+          mkdir -p "$OUT_DIR"
+
+          cd group
+          makesis NPSX.pkg "$OUT_DIR/NPSX.sis"
+
+          CERT_FILE="$RUNNER_TEMP/devcert.pem"
+          KEY_FILE="$RUNNER_TEMP/devkey.pem"
+
+          if [ -n "${SIS_CERT:-}" ] && [ -n "${SIS_KEY:-}" ]; then
+            printf "%s\n" "$SIS_CERT" > "$CERT_FILE"
+            printf "%s\n" "$SIS_KEY" > "$KEY_FILE"
+          else
+            openssl req -x509 -newkey rsa:2048 -nodes \
+              -keyout "$KEY_FILE" \
+              -out "$CERT_FILE" \
+              -days 3650 \
+              -subj "/CN=N-PSX SelfSigned/O=Symbian S60v3/C=ID"
+          fi
+
+          if [ -n "${SIS_KEY_PASS:-}" ]; then
+            signsis "$OUT_DIR/NPSX.sis" "$OUT_DIR/NPSX.sisx" "$CERT_FILE" "$KEY_FILE" "$SIS_KEY_PASS"
+          else
+            signsis "$OUT_DIR/NPSX.sis" "$OUT_DIR/NPSX.sisx" "$CERT_FILE" "$KEY_FILE"
+          fi
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload SIS & SISX Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-PSX-S60v3.1-FP1-sis-sisx
+          path: |
+            release-output/NPSX.sis
+            release-output/NPSX.sisx
+          if-no-files-found: error
