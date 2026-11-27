@@ -48,16 +48,32 @@ jobs:
 
       - name: Download & Extract Symbian S60v3.1 FP1 SDK
         env:
-          GH_TOKEN: ${{ secrets.SDK_TOKEN }}
+          RAW_SDKT: ${{ secrets.SDKT }}
+          DEFAULT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SDK_REPO: blueeyesx/SDK-Symbian-S60
           RELEASE_TAG: ${{ inputs.release_tag }}
           ASSET_PATTERN: ${{ inputs.sdk_asset_pattern || '3rd.*FP1|3\.1|S60v3|FP1' }}
         run: |
           set -euo pipefail
 
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::Secret SDK_TOKEN belum diatur di Settings -> Secrets and variables -> Actions!"
-            exit 1
+          # Bersihkan spasi atau baris baru yang tidak sengaja ikut tersalin pada secret SDKT
+          CLEAN_TOKEN=$(printf '%s' "${RAW_SDKT:-}" | tr -d '[:space:]')
+
+          if [ -n "$CLEAN_TOKEN" ]; then
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+              -H "Authorization: Bearer $CLEAN_TOKEN" \
+              "https://api.github.com/user")
+
+            if [ "$HTTP_STATUS" = "200" ]; then
+              export GH_TOKEN="$CLEAN_TOKEN"
+              echo "Token SDKT valid."
+            else
+              echo "::warning::Secret SDKT ditolak GitHub (HTTP $HTTP_STATUS). Mencoba akses menggunakan GITHUB_TOKEN..."
+              export GH_TOKEN="$DEFAULT_TOKEN"
+            fi
+          else
+            echo "::warning::Secret SDKT kosong/belum diatur. Mencoba akses menggunakan GITHUB_TOKEN..."
+            export GH_TOKEN="$DEFAULT_TOKEN"
           fi
 
           SDK_DIR="$HOME/symbian-sdk"
@@ -65,11 +81,15 @@ jobs:
           mkdir -p "$SDK_DIR" "$DL_DIR"
 
           echo "Mengambil daftar release dari $SDK_REPO..."
-          RELEASES_JSON=$(gh api "repos/$SDK_REPO/releases?per_page=30")
+          if ! RELEASES_JSON=$(gh api "repos/$SDK_REPO/releases?per_page=30"); then
+            echo "::error::Gagal mengakses $SDK_REPO. Pastikan secret SDKT berisi token GitHub yang valid dan memiliki izin akses 'repo'."
+            exit 1
+          fi
 
           if [ -n "$RELEASE_TAG" ]; then
             TARGET_TAG="$RELEASE_TAG"
           else
+            # Cari release yang memiliki asset cocok dengan S60v3.1 / FP1, jika tidak ada ambil release terbaru
             TARGET_TAG=$(echo "$RELEASES_JSON" | jq -r --arg pat "$ASSET_PATTERN" '
               (map(select(.assets[]?.name | test($pat; "i"))) | .[0].tag_name) // .[0].tag_name
             ')
@@ -87,6 +107,7 @@ jobs:
           echo "Daftar asset pada release $TARGET_TAG:"
           echo "$ASSETS"
 
+          # Unduh asset SDK S60v3.1 FP1 serta asset toolchain/gcce/gnupoc jika terpisah
           MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|gnupoc" || true)
           if [ -z "$MATCHED_ASSETS" ]; then
             echo "Tidak ada asset spesifik cocok pola; mengunduh semua asset dari release $TARGET_TAG..."
@@ -99,6 +120,7 @@ jobs:
             done <<< "$MATCHED_ASSETS"
           fi
 
+          # Ekstrak seluruh arsip yang diunduh ke $SDK_DIR
           cd "$DL_DIR"
           for f in *; do
             [ -f "$f" ] || continue
@@ -115,6 +137,7 @@ jobs:
             esac
           done
 
+          # Deteksi EPOCROOT (direktori induk dari folder epoc32)
           EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
           if [ -z "$EPOC32_PATH" ]; then
             echo "::error::Folder epoc32 tidak ditemukan setelah ekstraksi SDK di $SDK_DIR"
@@ -122,6 +145,7 @@ jobs:
             exit 1
           fi
 
+          # Pastikan nama folder epoc32 huruf kecil standar Linux
           PARENT_DIR=$(dirname "$EPOC32_PATH")
           BASE_NAME=$(basename "$EPOC32_PATH")
           if [ "$BASE_NAME" != "epoc32" ]; then
@@ -132,6 +156,7 @@ jobs:
           echo "EPOCROOT terdeteksi: $EPOCROOT_VAL"
           echo "EPOCROOT=$EPOCROOT_VAL" >> "$GITHUB_ENV"
 
+          # Tambahkan semua folder bin/tools yang berisi bldmake, makesis, atau arm-none-symbianelf-gcc ke PATH
           for tool_bin in $(find "$SDK_DIR" -type f \( -name "bldmake" -o -name "makesis" -o -name "arm-none-symbianelf-gcc" -o -name "mifconv" \) -exec dirname {} \; | sort -u); do
             echo "Menambahkan ke PATH: $tool_bin"
             chmod +x "$tool_bin"/* 2>/dev/null || true
@@ -148,6 +173,7 @@ jobs:
           set -euo pipefail
           INC_DIR="${EPOCROOT}epoc32/include"
           if [ -d "$INC_DIR" ]; then
+            # Buat symlink huruf kecil agar #include Windows tetap cocok di Linux
             find "$INC_DIR" -maxdepth 2 -type f -name "*.h" | while IFS= read -r hdr; do
               dir=$(dirname "$hdr")
               base=$(basename "$hdr")
@@ -156,6 +182,7 @@ jobs:
                 ln -s "$base" "$dir/$lower"
               fi
             done
+            # Pastikan alias spesifik proyek N-PSX tersedia
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
             [ -f "$INC_DIR/rrsensorapi.h" ] && [ ! -e "$INC_DIR/RRSensorApi.h" ] && ln -s rrsensorapi.h "$INC_DIR/RRSensorApi.h"
           fi
@@ -201,6 +228,7 @@ jobs:
           cd group
           makesis NPSX.pkg "$OUT_DIR/NPSX.sis"
 
+          # Gunakan sertifikat kustom dari secrets jika ada, jika tidak buat self-signed DevCert otomatis
           CERT_FILE="$RUNNER_TEMP/devcert.pem"
           KEY_FILE="$RUNNER_TEMP/devkey.pem"
 
