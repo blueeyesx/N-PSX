@@ -233,7 +233,7 @@ jobs:
           while IFS= read -r cand; do
             [ -z "$cand" ] && continue
             echo "Menguji kandidat Perl: $cand ($(file -b "$cand"))"
-            if wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>/dev/null | grep -q "PERL_WINE_OK"; then
+            if wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>&1 | grep -q "PERL_WINE_OK"; then
               WORKING_PERL="$cand"
               echo "Kandidat Perl berhasil dijalankan di Wine: $WORKING_PERL"
               break
@@ -246,16 +246,45 @@ jobs:
           if [ -z "$WORKING_PERL" ]; then
             echo "Mengunduh Strawberry Perl 32-bit portable yang self-contained..."
             mkdir -p "$SDK_DIR/strawberry-perl"
-            PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_53211_32bit/strawberry-perl-5.32.1.1-32bit-portable.zip"
-            curl -fL "$PERL_URL" -o "$HOME/strawberry-perl.zip"
-            unzip -q -o "$HOME/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
-            WORKING_PERL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "perl.exe" | head -n 1)
 
-            if [ -z "$WORKING_PERL" ] || ! wine "$WORKING_PERL" -e 'print "PERL_WINE_OK\n"' | grep -q "PERL_WINE_OK"; then
-              echo "::error::Gagal menjalankan Strawberry Perl di Wine!"
+            # Ambil daftar URL rilis resmi dari GitHub API StrawberryPerl + fallback mirror strawberryperl.com
+            GH_PERL_URLS=$(curl -fsSL "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases?per_page=30" \
+              | jq -r '[.[].assets[] | select(.name | test("32bit-portable\\.zip$"; "i")) | .browser_download_url] | .[:6][]' 2>/dev/null || true)
+
+            CANDIDATE_URLS=$(printf "%s\n%s\n%s\n%s\n%s\n" \
+              "https://strawberryperl.com/download/5.24.4.1/strawberry-perl-5.24.4.1-32bit-portable.zip" \
+              "https://strawberryperl.com/download/5.20.3.3/strawberry-perl-5.20.3.3-32bit-portable.zip" \
+              "https://strawberryperl.com/download/5.32.1.1/strawberry-perl-5.32.1.1-32bit-portable.zip" \
+              "https://strawberryperl.com/download/5.30.3.1/strawberry-perl-5.30.3.1-32bit-portable.zip" \
+              "$GH_PERL_URLS")
+
+            while IFS= read -r perl_url; do
+              [ -z "$perl_url" ] && continue
+              echo "Mencoba mengunduh Perl dari: $perl_url"
+              rm -f "$HOME/strawberry-perl.zip"
+              if curl -fSL --retry 2 --connect-timeout 15 "$perl_url" -o "$HOME/strawberry-perl.zip" && [ -s "$HOME/strawberry-perl.zip" ]; then
+                rm -rf "$SDK_DIR/strawberry-perl"/*
+                if unzip -q -o "$HOME/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"; then
+                  CAND_PERL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "perl.exe" | head -n 1)
+                  if [ -n "$CAND_PERL" ] && wine "$CAND_PERL" -e 'print "PERL_WINE_OK\n"' 2>&1 | grep -q "PERL_WINE_OK"; then
+                    WORKING_PERL="$CAND_PERL"
+                    echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
+                    break
+                  fi
+                fi
+              fi
+            done <<< "$CANDIDATE_URLS"
+
+            if [ -z "$WORKING_PERL" ]; then
+              echo "::error::Gagal mengunduh atau menjalankan Strawberry Perl 32-bit portable di Wine!"
               exit 1
             fi
-            echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
+          fi
+
+          # Pastikan skrip Perl lama di epoc32/tools kompatibel dengan Perl 5.20+
+          if [ -d "$SDK_PARENT/epoc32/tools" ]; then
+            find "$SDK_PARENT/epoc32/tools" -maxdepth 2 -type f \( -iname "*.pl" -o -iname "*.pm" \) -exec \
+              sed -i -E 's/\bdefined\s*\(\s*([@%][A-Za-z_][A-Za-z0-9_]*)\s*\)/\1/g; s/\bdefined\s+([@%][A-Za-z_][A-Za-z0-9_]*)/\1/g' {} + 2>/dev/null || true
           fi
 
           # Uji GCCE secara langsung lewat Wine
