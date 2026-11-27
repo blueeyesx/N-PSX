@@ -1,0 +1,60 @@
+name: Extract N-PSX.zip to Repository
+
+on:
+  push:
+    paths:
+      - 'N-PSX.zip'
+  workflow_dispatch:
+    inputs:
+      zip_file:
+        description: 'Nama file ZIP yang akan diekstrak'
+        required: true
+        default: 'N-PSX.zip'
+      delete_zip:
+        description: 'Hapus file ZIP setelah berhasil diekstrak?'
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract ZIP archive
+        env:
+          ZIP_FILE: ${{ inputs.zip_file || 'N-PSX.zip' }}
+          DELETE_ZIP: ${{ format('{0}', inputs.delete_zip) }}
+        run: |
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "File $ZIP_FILE tidak ditemukan di root repository."
+            exit 1
+          fi
+
+          unzip -o "$ZIP_FILE" -d .
+          rm -rf __MACOSX
+
+          if [ "${DELETE_ZIP:-true}" != "false" ]; then
+            rm -f "$ZIP_FILE"
+          fi
+
+      - name: Commit and push extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Tidak ada perubahan file untuk di-commit."
+          else
+            git commit -m "Extract N-PSX.zip into repository"
+            git push
+          fi
