@@ -21,15 +21,25 @@ jobs:
     name: Build Symbian S60v3.1 FP1 (GCCE UREL)
     runs-on: ubuntu-latest
 
+    env:
+      WINEPREFIX: /home/runner/.wine
+      WINEDEBUG: -all
+      DISPLAY: ':99'
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Ubuntu & 32-bit Symbian Toolchain Dependencies
+      - name: Install Ubuntu, Wine & Symbian Toolchain Dependencies
         run: |
+          set -euo pipefail
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            wine \
+            wine32:i386 \
+            wine64 \
+            xvfb \
             build-essential \
             perl \
             make \
@@ -41,11 +51,7 @@ jobs:
             openssl \
             ca-certificates \
             curl \
-            jq \
-            libc6:i386 \
-            libstdc++6:i386 \
-            zlib1g:i386 \
-            libgcc-s1:i386
+            jq
 
       - name: Download & Extract Symbian S60v3.1 FP1 SDK
         env:
@@ -106,7 +112,7 @@ jobs:
           echo "Daftar asset pada release $TARGET_TAG:"
           echo "$ASSETS"
 
-          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|gnupoc" || true)
+          MATCHED_ASSETS=$(echo "$ASSETS" | grep -iE "$ASSET_PATTERN|toolchain|gcce|perl|gnupoc" || true)
           if [ -z "$MATCHED_ASSETS" ]; then
             gh release download "$TARGET_TAG" --repo "$SDK_REPO" --dir "$DL_DIR"
           else
@@ -117,21 +123,41 @@ jobs:
             done <<< "$MATCHED_ASSETS"
           fi
 
-          cd "$DL_DIR"
-          for f in *; do
-            [ -f "$f" ] || continue
-            echo "Mengekstrak $f ..."
-            case "$f" in
-              *.tar.gz|*.tgz)   tar -xzf "$f" -C "$SDK_DIR" ;;
-              *.tar.xz|*.txz)   tar -xJf "$f" -C "$SDK_DIR" ;;
-              *.tar.bz2|*.tbz2) tar -xjf "$f" -C "$SDK_DIR" ;;
-              *.tar.zst)        tar --zstd -xf "$f" -C "$SDK_DIR" ;;
-              *.tar)            tar -xf "$f" -C "$SDK_DIR" ;;
-              *.zip)            unzip -q -o "$f" -d "$SDK_DIR" ;;
-              *.7z)             7z x -y "$f" -o"$SDK_DIR" >/dev/null ;;
-              *)                echo "Melewati file non-arsip: $f" ;;
-            esac
-          done
+          extract_archives() {
+            local src_dir="$1"
+            local dst_dir="$2"
+            for f in "$src_dir"/*; do
+              [ -f "$f" ] || continue
+              local base
+              base=$(basename "$f")
+              echo "Mengekstrak $base ..."
+              case "$base" in
+                *.tar.gz|*.tgz)   tar -xzf "$f" -C "$dst_dir" ;;
+                *.tar.xz|*.txz)   tar -xJf "$f" -C "$dst_dir" ;;
+                *.tar.bz2|*.tbz2) tar -xjf "$f" -C "$dst_dir" ;;
+                *.tar.zst)        tar --zstd -xf "$f" -C "$dst_dir" ;;
+                *.tar)            tar -xf "$f" -C "$dst_dir" ;;
+                *.zip)            unzip -q -o "$f" -d "$dst_dir" ;;
+                *.7z)             7z x -y "$f" -o"$dst_dir" >/dev/null ;;
+                *)                echo "Melewati file non-arsip: $base" ;;
+              esac
+            done
+          }
+
+          extract_archives "$DL_DIR" "$SDK_DIR"
+
+          # Jika GCCE atau Perl ada di release terpisah di repo SDK yang sama, unduh juga
+          if ! find "$SDK_DIR" -iname "arm-none-symbianelf-gcc*" | grep -q .; then
+            EXTRA_TAG=$(echo "$RELEASES_JSON" | jq -r '
+              map(select(.assets[]?.name | test("gcce|arm|toolchain"; "i"))) | .[0].tag_name // empty
+            ')
+            if [ -n "$EXTRA_TAG" ] && [ "$EXTRA_TAG" != "$TARGET_TAG" ]; then
+              echo "Mengunduh toolchain tambahan dari tag: $EXTRA_TAG"
+              mkdir -p "$DL_DIR/extra"
+              gh release download "$EXTRA_TAG" --repo "$SDK_REPO" --dir "$DL_DIR/extra"
+              extract_archives "$DL_DIR/extra" "$SDK_DIR"
+            fi
+          fi
 
           EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
           if [ -z "$EPOC32_PATH" ]; then
@@ -146,119 +172,167 @@ jobs:
             mv "$EPOC32_PATH" "$PARENT_DIR/epoc32"
           fi
 
-          EPOCROOT_VAL="$PARENT_DIR/"
-          echo "EPOCROOT terdeteksi: $EPOCROOT_VAL"
-          echo "EPOCROOT=$EPOCROOT_VAL" >> "$GITHUB_ENV"
-          echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
-
-          for tool_bin in $(find "$SDK_DIR" -type f \( -name "bldmake*" -o -name "makesis*" -o -name "arm-none-symbianelf-gcc*" -o -name "mifconv*" -o -name "rcomp*" -o -name "elf2e32*" \) -exec dirname {} \; | sort -u); do
-            echo "Menambahkan ke PATH: $tool_bin"
-            chmod +x "$tool_bin"/* 2>/dev/null || true
-            echo "$tool_bin" >> "$GITHUB_PATH"
-          done
-
-          if [ -d "${EPOCROOT_VAL}epoc32/tools" ]; then
-            chmod +x "${EPOCROOT_VAL}epoc32/tools"/* 2>/dev/null || true
-            echo "${EPOCROOT_VAL}epoc32/tools" >> "$GITHUB_PATH"
+          # Jika Perl Windows (perl.exe) belum ada di dalam paket SDK, unduh Strawberry Perl portable
+          if ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
+            echo "perl.exe tidak ditemukan di arsip SDK; mengunduh Strawberry Perl portable..."
+            mkdir -p "$SDK_DIR/strawberry-perl"
+            PERL_URL=$(curl -sL "https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases/latest" \
+              | jq -r '.assets[] | select(.name | test("64bit-portable\\.zip$"; "i")) | .browser_download_url' | head -n 1)
+            if [ -n "$PERL_URL" ] && [ "$PERL_URL" != "null" ]; then
+              curl -sL "$PERL_URL" -o "$DL_DIR/strawberry-perl.zip"
+              unzip -q -o "$DL_DIR/strawberry-perl.zip" -d "$SDK_DIR/strawberry-perl"
+            fi
           fi
 
-      - name: Normalize Case-Sensitive SDK Files & Optional Plugins (Linux Compatibility)
+          echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "SDK_PARENT=$PARENT_DIR" >> "$GITHUB_ENV"
+          echo "EPOCROOT=$PARENT_DIR/" >> "$GITHUB_ENV"
+
+          echo "Struktur direktori SDK terdeteksi:"
+          find "$SDK_DIR" -maxdepth 3 -type d
+
+      - name: Configure Wine Drive S:, PATH & Optional SDK Plugins
         run: |
           set -euo pipefail
-          INC_DIR="${EPOCROOT}epoc32/include"
+
+          Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
+          sleep 2
+          wineboot --init >/dev/null 2>&1 || true
+
+          # Siapkan drive S: -> $SDK_PARENT agar \epoc32\... dan EPOCROOT=\ bekerja persis seperti Windows
+          mkdir -p "$WINEPREFIX/dosdevices"
+          rm -f "$WINEPREFIX/dosdevices/s:"
+          ln -s "$SDK_PARENT" "$WINEPREFIX/dosdevices/s:"
+
+          # Salin proyek ke dalam $SDK_PARENT/project sehingga berada di drive S:\project
+          rm -rf "$SDK_PARENT/project"
+          mkdir -p "$SDK_PARENT/project"
+          cp -a "$GITHUB_WORKSPACE"/. "$SDK_PARENT/project/"
+
+          INC_DIR="$SDK_PARENT/epoc32/include"
           if [ -d "$INC_DIR" ]; then
-            find "$INC_DIR" -maxdepth 2 -type f -name "*.h" | while IFS= read -r hdr; do
-              dir=$(dirname "$hdr")
-              base=$(basename "$hdr")
-              lower=$(echo "$base" | tr '[:upper:]' '[:lower:]')
-              if [ "$base" != "$lower" ] && [ ! -e "$dir/$lower" ]; then
-                ln -s "$base" "$dir/$lower"
-              fi
-            done
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
             [ -f "$INC_DIR/rrsensorapi.h" ] && [ ! -e "$INC_DIR/RRSensorApi.h" ] && ln -s rrsensorapi.h "$INC_DIR/RRSensorApi.h"
+
+            # Jika plugin opsional Forum Nokia RRSensorApi tidak ada di SDK, buat stub aman
+            if [ ! -e "$INC_DIR/RRSensorApi.h" ] && [ ! -e "$INC_DIR/rrsensorapi.h" ]; then
+              echo "RRSensorApi.h tidak ditemukan di SDK; membuat header stub & menyesuaikan NPSX.mmp..."
+              printf '#ifndef RRSENSORAPI_H\r\n#define RRSENSORAPI_H\r\n#endif\r\n' > "$INC_DIR/RRSensorApi.h"
+              sed -i 's/RRSensorApi\.lib//g' "$SDK_PARENT/project/group/NPSX.mmp"
+            fi
           fi
 
-          # Jika SDK dasar tidak menyertakan plugin opsional Forum Nokia RRSensorApi, buat stub aman
-          if [ ! -e "$INC_DIR/RRSensorApi.h" ] && [ ! -e "$INC_DIR/rrsensorapi.h" ]; then
-            echo "RRSensorApi.h tidak ditemukan di SDK; membuat header stub & menyesuaikan NPSX.mmp..."
-            printf '#ifndef RRSENSORAPI_H\n#define RRSENSORAPI_H\n#endif\n' > "$INC_DIR/RRSensorApi.h"
-            sed -i 's/RRSensorApi\.lib//g' group/NPSX.mmp
-          fi
+          # Kumpulkan semua direktori tool & compiler Windows di $SDK_DIR dan konversi ke Windows PATH
+          WIN_PATHS="S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin"
+          while IFS= read -r tool_dir; do
+            [ -z "$tool_dir" ] && continue
+            if [[ "$tool_dir" == "$SDK_PARENT"* ]]; then
+              REL_PATH="${tool_dir#$SDK_PARENT}"
+              REL_PATH="${REL_PATH#/}"
+              WIN_DIR="S:\\${REL_PATH//\//\\}"
+            else
+              WIN_DIR="Z:${tool_dir//\//\\}"
+            fi
+            WIN_PATHS="${WIN_PATHS};${WIN_DIR}"
+          done < <(find "$SDK_DIR" -type f \( \
+            -iname "bldmake.bat" -o -iname "bldmake.pl" -o \
+            -iname "perl.exe" -o -iname "make.exe" -o \
+            -iname "arm-none-symbianelf-gcc.exe" -o \
+            -iname "makesis.exe" -o -iname "signsis.exe" -o \
+            -iname "mifconv.exe" -o -iname "rcomp.exe" -o -iname "elf2e32.exe" \
+          \) -exec dirname {} \; | sort -u)
 
-          echo "Daftar isi folder tools SDK:"
-          ls -la "${EPOCROOT}epoc32/tools" 2>/dev/null || true
-          echo "Verifikasi toolchain di PATH:"
-          for t in bldmake makesis signsis mifconv rcomp elf2e32 arm-none-symbianelf-gcc; do
-            echo -n "$t -> "
-            command -v "$t" || command -v "$t.exe" || echo "(tidak ada)"
-          done
+          echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
+          echo "Windows PATH untuk Wine: $WIN_PATHS"
 
-      - name: Build MIF Icon from SVG (with Python Fallback)
+      - name: Build MIF Icon from SVG
         run: |
           set -euo pipefail
-          if [ -f "icon/NPSX.svg" ]; then
-            cd icon
-            MIFCONV_BIN=$(command -v mifconv || find "$SDK_DIR" -maxdepth 5 -type f -iname "mifconv" | head -n 1 || true)
-            MIFCONV_EXE=$(command -v mifconv.exe || find "$SDK_DIR" -maxdepth 5 -type f -iname "mifconv.exe" | head -n 1 || true)
+          Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
+          sleep 1
 
-            if [ -n "$MIFCONV_BIN" ] && [ -x "$MIFCONV_BIN" ]; then
-              echo "Menggunakan mifconv native: $MIFCONV_BIN"
-              "$MIFCONV_BIN" NPSX.mif /c32 NPSX.svg
-            elif [ -n "$MIFCONV_EXE" ] && command -v wine >/dev/null 2>&1; then
-              echo "Menggunakan mifconv.exe via Wine: $MIFCONV_EXE"
-              wine "$MIFCONV_EXE" NPSX.mif /c32 NPSX.svg
-            else
-              echo "mifconv tidak tersedia di SDK Linux; membuat NPSX.mif (S60v3 SVG MIF) via Python..."
-              python3 - << 'PYEOF'
-          import struct
+          PROJ_ICON_DIR="$SDK_PARENT/project/icon"
+          if [ -f "$PROJ_ICON_DIR/NPSX.svg" ]; then
+            cat > "$SDK_PARENT/step_mif.bat" << EOF
+          @echo off
+          set EPOCROOT=\
+          set PATH=${WIN_SDK_PATH};%PATH%
+          S:
+          cd \project\icon
+          mifconv.exe NPSX.mif /c32 NPSX.svg
+          EOF
+            unix2dos "$SDK_PARENT/step_mif.bat" 2>/dev/null || sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
 
-          with open("NPSX.svg", "rb") as f:
+            wine cmd /c "S:\\step_mif.bat" || true
+
+            # Fallback otomatis via Python jika mifconv.exe tidak ada atau gagal
+            if [ ! -s "$PROJ_ICON_DIR/NPSX.mif" ]; then
+              echo "Membuat NPSX.mif (format S60v3 SVG MIF v2) via Python..."
+              python3 - "$PROJ_ICON_DIR/NPSX.svg" "$PROJ_ICON_DIR/NPSX.mif" << 'PYEOF'
+          import sys, struct
+
+          svg_path, mif_path = sys.argv[1], sys.argv[2]
+          with open(svg_path, "rb") as f:
               svg_data = f.read()
 
-          # Symbian S60v3 Multi-Icon File (MIF v2) dengan 1 entry SVG + 1 slot mask kosong
           file_header = struct.pack("<iiii", 0x34232342, 2, 16, 2)
-
           icon_header_size = 32
           icon_total_len = icon_header_size + len(svg_data)
           icon_offset = 16 + (2 * 8)
-
           offset_array = struct.pack("<iiii", icon_offset, icon_total_len, 0, 0)
           icon_header = struct.pack(
               "<iiiiiiii",
-              0x34232343,
-              1,
-              icon_header_size,
-              len(svg_data),
-              1,
-              12,
-              0,
-              0,
+              0x34232343, 1, icon_header_size, len(svg_data), 1, 12, 0, 0
           )
 
-          with open("NPSX.mif", "wb") as out:
+          with open(mif_path, "wb") as out:
               out.write(file_header)
               out.write(offset_array)
               out.write(icon_header)
               out.write(svg_data)
-
-          print(f"Berhasil membuat NPSX.mif ({icon_offset + icon_total_len} bytes)")
           PYEOF
             fi
-            ls -lh NPSX.mif
+            ls -lh "$PROJ_ICON_DIR/NPSX.mif"
           fi
 
       - name: Compile S60v3.1 FP1 Binary (GCCE UREL)
         run: |
           set -euo pipefail
-          cd group
-          bldmake bldfiles
-          abld build gcce urel
+          Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
+          sleep 1
 
-          echo "Memeriksa hasil kompilasi di ${EPOCROOT}epoc32/release/gcce/urel/ ..."
-          ls -lh "${EPOCROOT}epoc32/release/gcce/urel/NPSX.exe"
-          ls -lh "${EPOCROOT}epoc32/data/z/resource/apps/NPSX.rsc"
-          ls -lh "${EPOCROOT}epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc"
+          cat > "$SDK_PARENT/step_build.bat" << EOF
+          @echo off
+          set EPOCROOT=\
+          set PATH=${WIN_SDK_PATH};%PATH%
+          S:
+          cd \project\group
+          echo === Mengecek Perl & GCCE ===
+          where perl.exe
+          if errorlevel 1 (
+            echo ERROR: perl.exe tidak ditemukan di PATH!
+            exit /b 1
+          )
+          where arm-none-symbianelf-gcc.exe
+          if errorlevel 1 (
+            echo ERROR: arm-none-symbianelf-gcc.exe ^(GCCE^) tidak ditemukan di PATH!
+            exit /b 1
+          )
+          echo === Menjalankan bldmake bldfiles ===
+          call bldmake.bat bldfiles
+          if errorlevel 1 exit /b %errorlevel%
+          echo === Menjalankan abld build gcce urel ===
+          call abld.bat build gcce urel
+          if errorlevel 1 exit /b %errorlevel%
+          EOF
+          sed -i 's/$/\r/' "$SDK_PARENT/step_build.bat"
+
+          wine cmd /c "S:\\step_build.bat"
+
+          echo "Memeriksa hasil kompilasi..."
+          ls -lh "$SDK_PARENT/epoc32/release/gcce/urel/NPSX.exe"
+          ls -lh "$SDK_PARENT/epoc32/data/z/resource/apps/NPSX.rsc"
+          ls -lh "$SDK_PARENT/epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc"
 
       - name: Package SIS & Self-Sign SISX
         env:
@@ -267,14 +341,14 @@ jobs:
           SIS_KEY_PASS: ${{ secrets.SIS_KEY_PASS }}
         run: |
           set -euo pipefail
+          Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
+          sleep 1
+
           OUT_DIR="$GITHUB_WORKSPACE/release-output"
-          mkdir -p "$OUT_DIR"
+          mkdir -p "$OUT_DIR" "$SDK_PARENT/project/out"
 
-          cd group
-          makesis NPSX.pkg "$OUT_DIR/NPSX.sis"
-
-          CERT_FILE="$RUNNER_TEMP/devcert.pem"
-          KEY_FILE="$RUNNER_TEMP/devkey.pem"
+          CERT_FILE="$SDK_PARENT/project/devcert.pem"
+          KEY_FILE="$SDK_PARENT/project/devkey.pem"
 
           if [ -n "${SIS_CERT:-}" ] && [ -n "${SIS_KEY:-}" ]; then
             printf "%s\n" "$SIS_CERT" > "$CERT_FILE"
@@ -288,11 +362,28 @@ jobs:
           fi
 
           if [ -n "${SIS_KEY_PASS:-}" ]; then
-            signsis "$OUT_DIR/NPSX.sis" "$OUT_DIR/NPSX.sisx" "$CERT_FILE" "$KEY_FILE" "$SIS_KEY_PASS"
+            SIGN_CMD="signsis.exe S:\\project\\out\\NPSX.sis S:\\project\\out\\NPSX.sisx S:\\project\\devcert.pem S:\\project\\devkey.pem ${SIS_KEY_PASS}"
           else
-            signsis "$OUT_DIR/NPSX.sis" "$OUT_DIR/NPSX.sisx" "$CERT_FILE" "$KEY_FILE"
+            SIGN_CMD="signsis.exe S:\\project\\out\\NPSX.sis S:\\project\\out\\NPSX.sisx S:\\project\\devcert.pem S:\\project\\devkey.pem"
           fi
 
+          cat > "$SDK_PARENT/step_pkg.bat" << EOF
+          @echo off
+          set EPOCROOT=\
+          set PATH=${WIN_SDK_PATH};%PATH%
+          S:
+          cd \project\group
+          makesis.exe NPSX.pkg S:\project\out\NPSX.sis
+          if errorlevel 1 exit /b %errorlevel%
+          ${SIGN_CMD}
+          if errorlevel 1 exit /b %errorlevel%
+          EOF
+          sed -i 's/$/\r/' "$SDK_PARENT/step_pkg.bat"
+
+          wine cmd /c "S:\\step_pkg.bat"
+
+          cp -f "$SDK_PARENT/project/out/NPSX.sis" "$OUT_DIR/NPSX.sis"
+          cp -f "$SDK_PARENT/project/out/NPSX.sisx" "$OUT_DIR/NPSX.sisx"
           ls -lh "$OUT_DIR"
 
       - name: Upload SIS & SISX Artifacts
