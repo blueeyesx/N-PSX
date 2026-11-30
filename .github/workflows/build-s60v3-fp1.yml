@@ -294,6 +294,11 @@ jobs:
           rm -f "$WINEPREFIX/dosdevices/s:"
           ln -s "$SDK_PARENT" "$WINEPREFIX/dosdevices/s:"
 
+          # EPOCROOT harus menunjuk direktori SDK bernama, bukan akar drive saja.
+          mkdir -p "$SDK_PARENT/symbian-root"
+          rm -f "$SDK_PARENT/symbian-root/epoc32"
+          ln -s ../epoc32 "$SDK_PARENT/symbian-root/epoc32"
+
           # Salin proyek ke $SDK_PARENT/project (S:\project)
           rm -rf "$SDK_PARENT/project"
           mkdir -p "$SDK_PARENT/project"
