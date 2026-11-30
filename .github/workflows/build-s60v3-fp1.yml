@@ -56,7 +56,8 @@ jobs:
             openssl \
             ca-certificates \
             curl \
-            jq
+            jq \
+            xdotool
 
       - name: Download & Extract Symbian S60v3.1 FP1 SDK
         env:
@@ -223,42 +224,70 @@ jobs:
           Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
           sleep 2
 
-          # GCCE_Installer.zip di release berisi installer Windows, bukan compiler
-          # yang sudah terpasang. Coba ekstrak payload installer terlebih dahulu.
-          if ! find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | grep -q .; then
-            GCCE_EXTRACT="$SDK_DIR/gcce-installer-extracted"
-            mkdir -p "$GCCE_EXTRACT"
-            while IFS= read -r installer; do
-              [ -z "$installer" ] && continue
-              echo "Memeriksa paket GCCE: $installer"
-              7z l "$installer" | head -n 60 || true
-              7z x -y "$installer" -o"$GCCE_EXTRACT" >/dev/null 2>&1 || true
-            done < <(find "$SDK_DIR" -type f \( -iname "*.exe" -o -iname "*.msi" \) | grep -iE 'gcce|gcc|arm|setup|install' || true)
+          # Siapkan Wine lebih dahulu karena GCCE 2005-Q1C adalah installer Windows,
+          # bukan arsip 7z. Compiler baru tersedia setelah installer dijalankan.
+          rm -rf "$WINEPREFIX"
+          wineboot --init
+          sleep 2
+          wine cmd /c "echo WINE_CMD_OK"
 
-            # Beberapa installer GCCE membungkus payload sebagai InstallShield CAB.
-            IS_DIR=$(find "$GCCE_EXTRACT" -type f -iname "data1.cab" -printf '%h\\n' | head -n 1 || true)
-            if [ -n "$IS_DIR" ]; then
-              mkdir -p "$GCCE_EXTRACT/installshield"
-              ( cd "$IS_DIR" && unshield x -d "$GCCE_EXTRACT/installshield" data1.cab ) || true
-            fi
+          mkdir -p "$WINEPREFIX/dosdevices"
+          rm -f "$WINEPREFIX/dosdevices/s:"
+          ln -s "$SDK_PARENT" "$WINEPREFIX/dosdevices/s:"
+
+          GCCE_INSTALLER=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-2005-q1c.exe" | head -n 1 || true)
+          if [ -z "$GCCE_INSTALLER" ]; then
+            GCCE_INSTALLER=$(find "$SDK_DIR" -type f -iname "*symbianelf*2005*q1c*.exe" | head -n 1 || true)
           fi
 
-          GCC_EXE=$(find "$SDK_DIR" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
+          if [ -n "$GCCE_INSTALLER" ]; then
+            echo "Installer resmi CodeSourcery GCCE ditemukan: $GCCE_INSTALLER"
+            echo "Menjalankan wizard CSL ARM Toolchain melalui Wine..."
+            wine "$GCCE_INSTALLER" >/tmp/ngba-gcce-installer.log 2>&1 &
+            GCCE_PID=$!
+
+            # Beri waktu installer membuka wizard, lalu gunakan shortcut tombol
+            # standar InstallShield/Wizard: Next, Accept, Next, Install, Finish.
+            sleep 8
+            for key in alt+n alt+a alt+n alt+n alt+n alt+i; do
+              xdotool key --clearmodifiers "$key" 2>/dev/null || true
+              sleep 2
+            done
+
+            # Tunggu hingga compiler benar-benar terpasang, bukan sekadar proses setup hidup.
+            for attempt in $(seq 1 90); do
+              GCC_EXE=$(find "$SDK_DIR" "$WINEPREFIX/drive_c" -type f -iname "arm-none-symbianelf-gcc.exe" 2>/dev/null | head -n 1 || true)
+              [ -n "$GCC_EXE" ] && break
+              sleep 2
+            done
+
+            if [ -n "$GCC_EXE" ]; then
+              xdotool key --clearmodifiers alt+f 2>/dev/null || true
+              echo "Compiler GCCE berhasil ditemukan: $GCC_EXE"
+            else
+              echo "::error::Installer GCCE selesai/dijalankan tetapi compiler belum ditemukan."
+              echo "Log installer:"
+              tail -n 100 /tmp/ngba-gcce-installer.log || true
+              echo "Jendela Wine yang terdeteksi:"
+              xdotool search --onlyvisible --name '.*' 2>/dev/null | while read -r wid; do
+                xdotool getwindowname "$wid" 2>/dev/null || true
+              done
+              exit 1
+            fi
+          else
+            echo "::error::Installer arm-none-symbianelf-2005-q1c.exe tidak ditemukan di payload SDK."
+            exit 1
+          fi
+
+          GCC_EXE=$(find "$SDK_DIR" "$WINEPREFIX/drive_c" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1 || true)
           if [ -z "$GCC_EXE" ]; then
-            echo "::error::GCCE compiler belum ditemukan setelah ekstraksi GCCE_Installer.zip."
-            echo "File installer dan payload yang tersedia:"
-            find "$SDK_DIR" -maxdepth 7 -type f \( -iname "*.exe" -o -iname "*.msi" -o -iname "*.cab" -o -iname "*gcc*" \) | head -n 250
+            echo "::error::Compiler GCCE tidak ditemukan setelah instalasi melalui Wine."
             exit 1
           fi
 
           echo "Versi Wine: $(wine --version)"
           echo "Info binary GCCE: $(file "$GCC_EXE")"
 
-          # Inisialisasi prefix Wine bersih (WoW64 mendukung PE32 & PE32+ tanpa WINEARCH=win32)
-          rm -rf "$WINEPREFIX"
-          wineboot --init
-          sleep 1
-          wine cmd /c "echo WINE_CMD_OK" 
 
           # Siapkan drive S: -> $SDK_PARENT agar \epoc32\... dan EPOCROOT=\ bekerja persis seperti Windows
           mkdir -p "$WINEPREFIX/dosdevices"
