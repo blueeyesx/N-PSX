@@ -50,6 +50,7 @@ jobs:
             python3 \
             unzip \
             p7zip-full \
+            unshield \
             zstd \
             xz-utils \
             openssl \
@@ -151,6 +152,21 @@ jobs:
 
           extract_archives "$DL_DIR" "$SDK_DIR"
 
+          # SDK S60v3.1 yang diunggah berupa InstallShield Cabinet, bukan arsip
+          # yang langsung berisi epoc32. Ekstrak payload data1.cab/data2.cab.
+          INSTALL_DIR=$(find "$SDK_DIR" -type f -iname "setup.exe" -printf '%h\n' | head -n 1 || true)
+          if [ -n "$INSTALL_DIR" ] && [ -f "$INSTALL_DIR/data1.cab" ]; then
+            echo "InstallShield SDK ditemukan: $INSTALL_DIR"
+            mkdir -p "$SDK_DIR/installshield-extracted"
+            (
+              cd "$INSTALL_DIR"
+              unshield l data1.cab | head -n 80 || true
+              unshield x -d "$SDK_DIR/installshield-extracted" data1.cab
+            )
+          else
+            echo "::warning::setup.exe/data1.cab InstallShield tidak ditemukan; lanjutkan pencarian SDK biasa."
+          fi
+
           # Unduh release tambahan jika GCCE atau Perl terpisah
           if ! find "$SDK_DIR" -iname "arm-none-symbianelf-gcc*" | grep -q . || ! find "$SDK_DIR" -iname "perl.exe" | grep -q .; then
             EXTRA_TAGS=$(echo "$RELEASES_JSON" | jq -r --arg main_tag "$TARGET_TAG" '
@@ -165,10 +181,10 @@ jobs:
             done <<< "$EXTRA_TAGS"
           fi
 
-          EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 4 -type d -iname "epoc32" | head -n 1)
+          EPOC32_PATH=$(find "$SDK_DIR" -maxdepth 9 -type d -iname "epoc32" | head -n 1)
           if [ -z "$EPOC32_PATH" ]; then
             echo "::error::Folder epoc32 tidak ditemukan setelah ekstraksi SDK di $SDK_DIR"
-            find "$SDK_DIR" -maxdepth 3
+            find "$SDK_DIR" -maxdepth 5 -print
             exit 1
           fi
 
