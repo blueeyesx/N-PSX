@@ -242,38 +242,38 @@ jobs:
 
           if [ -n "$GCCE_INSTALLER" ]; then
             echo "Installer resmi CodeSourcery GCCE ditemukan: $GCCE_INSTALLER"
-            echo "Menjalankan wizard CSL ARM Toolchain melalui Wine..."
-            wine "$GCCE_INSTALLER" >/tmp/ngba-gcce-installer.log 2>&1 &
-            GCCE_PID=$!
+            echo "Mendeteksi installer Inno Setup dan menjalankan instalasi senyap..."
+            mkdir -p "$WINEPREFIX/drive_c/CSL Arm Toolchain"
+            rm -f /tmp/ngba-gcce-install.log
 
-            # Beri waktu installer membuka wizard, lalu gunakan shortcut tombol
-            # standar InstallShield/Wizard: Next, Accept, Next, Install, Finish.
-            sleep 8
-            for key in alt+n alt+a alt+n alt+n alt+n alt+i; do
-              xdotool key --clearmodifiers "$key" 2>/dev/null || true
-              sleep 2
-            done
+            # File installer memakai runtime Inno Setup (is-*.tmp pada log).
+            # Gunakan switch silent agar tidak bergantung pada fokus/jendela X11.
+            if ! wine "$GCCE_INSTALLER" \
+              /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- \
+              '/DIR=C:\\CSL Arm Toolchain' \
+              '/LOG=Z:\\tmp\\ngba-gcce-install.log'; then
+              echo "::warning::Installer mengembalikan status non-zero; tetap memeriksa hasil instalasi."
+            fi
 
-            # Tunggu hingga compiler benar-benar terpasang, bukan sekadar proses setup hidup.
+            # Beri waktu proses child installer menyalin compiler.
             for attempt in $(seq 1 90); do
               GCC_EXE=$(find "$SDK_DIR" "$WINEPREFIX/drive_c" -type f -iname "arm-none-symbianelf-gcc.exe" 2>/dev/null | head -n 1 || true)
               [ -n "$GCC_EXE" ] && break
               sleep 2
             done
 
-            if [ -n "$GCC_EXE" ]; then
-              xdotool key --clearmodifiers alt+f 2>/dev/null || true
-              echo "Compiler GCCE berhasil ditemukan: $GCC_EXE"
-            else
-              echo "::error::Installer GCCE selesai/dijalankan tetapi compiler belum ditemukan."
-              echo "Log installer:"
-              tail -n 100 /tmp/ngba-gcce-installer.log || true
-              echo "Jendela Wine yang terdeteksi:"
-              xdotool search --onlyvisible --name '.*' 2>/dev/null | while read -r wid; do
-                xdotool getwindowname "$wid" 2>/dev/null || true
-              done
+            if [ -z "$GCC_EXE" ]; then
+              echo "::error::Compiler GCCE tidak ditemukan setelah instalasi senyap."
+              echo "Log Inno Setup:"
+              tail -n 120 /tmp/ngba-gcce-install.log 2>/dev/null || true
+              echo "File log installer di Wine:"
+              find "$WINEPREFIX/drive_c" -type f -iname "*ngba-gcce-install*" -o -iname "Setup*.log" 2>/dev/null | head -n 30
+              echo "Kandidat compiler/toolchain:"
+              find "$WINEPREFIX/drive_c" "$SDK_DIR" -type f \\( -iname "*symbianelf*gcc*" -o -iname "arm-none-symbianelf-*" \\) 2>/dev/null | head -n 80
               exit 1
             fi
+
+            echo "Compiler GCCE berhasil ditemukan: $GCC_EXE"
           else
             echo "::error::Installer arm-none-symbianelf-2005-q1c.exe tidak ditemukan di payload SDK."
             exit 1
