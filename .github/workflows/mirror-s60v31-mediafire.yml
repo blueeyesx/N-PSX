@@ -1,0 +1,47 @@
+name: Mirror S60v3.1 SDK from MediaFire
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror-sdk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Download SDK archive from MediaFire
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads
+          URL="http://www.mediafire.com/download/9uc7fjb2ynmxlud/s60v3.1_SDK.zip"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+            --user-agent "Mozilla/5.0" \
+            "$URL" --output downloads/s60v3.1_SDK.zip
+          if ! file downloads/s60v3.1_SDK.zip | grep -qi 'zip archive'; then
+            echo "::error::MediaFire did not return a ZIP archive. The link may require an interactive download."
+            file downloads/s60v3.1_SDK.zip
+            head -c 500 downloads/s60v3.1_SDK.zip || true
+            exit 1
+          fi
+          unzip -tq downloads/s60v3.1_SDK.zip
+          sha256sum downloads/s60v3.1_SDK.zip
+
+      - name: Create N-PSX release and upload SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="s60v3.1-sdk-mediafire"
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "::error::Release tag $TAG already exists. No files were overwritten."
+            exit 1
+          fi
+          gh release create "$TAG" downloads/s60v3.1_SDK.zip \
+            --repo "$GH_REPO" \
+            --title "Symbian S60v3.1 SDK" \
+            --notes "Mirror of the S60v3.1 SDK archive supplied via MediaFire. Original filename: s60v3.1_SDK.zip. The archive was ZIP-tested before upload."
