@@ -385,6 +385,17 @@ jobs:
           ln -s "$(dirname "$WORKING_PERL")" "$SDK_PARENT/wperl"
           ln -s "$(dirname "$GCC_EXE")" "$SDK_PARENT/wgcce"
 
+          # Pastikan modul core Perl terlihat oleh tool Symbian yang berjalan melalui Wine.
+          FINDBIN_PM=$(find "$SDK_DIR/strawberry-perl" -type f -iname "FindBin.pm" | head -n 1 || true)
+          if [ -z "$FINDBIN_PM" ]; then
+            echo "::error::FindBin.pm tidak ditemukan di paket Strawberry Perl."
+            exit 1
+          fi
+          PERL_MODULE_DIR=$(dirname "$FINDBIN_PM")
+          rm -rf "$SDK_PARENT/perllib"
+          ln -s "$PERL_MODULE_DIR" "$SDK_PARENT/perllib"
+          echo "Direktori modul Perl: $PERL_MODULE_DIR"
+
           to_win_s_path() {
             local p="$1"
             local rel="${p#$SDK_PARENT}"
@@ -501,6 +512,7 @@ jobs:
           @echo off
           set EPOCROOT=\
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
+          set PERL5LIB=S:\perllib
           S:
           cd \project\group
           echo === Versi Perl ===
