@@ -2,6 +2,9 @@ name: Mirror S60v3.1 SDK from MediaFire
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/mirror-s60v31-mediafire.yml"
 
 permissions:
   contents: write
