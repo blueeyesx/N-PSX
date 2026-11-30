@@ -511,6 +511,7 @@ jobs:
           cat > "$SDK_PARENT/step_build.bat" << EOF
           @echo off
           set EPOCROOT=\
+          echo EPOCROOT=[%EPOCROOT%]
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           set PERL5LIB=S:\perllib
           S:
