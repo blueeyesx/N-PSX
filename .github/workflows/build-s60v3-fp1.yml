@@ -233,7 +233,7 @@ jobs:
               echo "Memeriksa paket GCCE: $installer"
               7z l "$installer" | head -n 60 || true
               7z x -y "$installer" -o"$GCCE_EXTRACT" >/dev/null 2>&1 || true
-            done < <(find "$SDK_DIR" -type f \\( -iname "*.exe" -o -iname "*.msi" \\) | grep -iE 'gcce|gcc|arm|setup|install' || true)
+            done < <(find "$SDK_DIR" -type f \( -iname "*.exe" -o -iname "*.msi" \) | grep -iE 'gcce|gcc|arm|setup|install' || true)
 
             # Beberapa installer GCCE membungkus payload sebagai InstallShield CAB.
             IS_DIR=$(find "$GCCE_EXTRACT" -type f -iname "data1.cab" -printf '%h\\n' | head -n 1 || true)
@@ -247,7 +247,7 @@ jobs:
           if [ -z "$GCC_EXE" ]; then
             echo "::error::GCCE compiler belum ditemukan setelah ekstraksi GCCE_Installer.zip."
             echo "File installer dan payload yang tersedia:"
-            find "$SDK_DIR" -maxdepth 7 -type f \\( -iname "*.exe" -o -iname "*.msi" -o -iname "*.cab" -o -iname "*gcc*" \\) | head -n 250
+            find "$SDK_DIR" -maxdepth 7 -type f \( -iname "*.exe" -o -iname "*.msi" -o -iname "*.cab" -o -iname "*gcc*" \) | head -n 250
             exit 1
           fi
 
