@@ -10,7 +10,7 @@ on:
       release_tag:
         description: 'Tag release di blueeyesx/SDK-Symbian-S60 (default: sdk1)'
         required: false
-        default: 'sdk1'
+        default: 'mirror-s60v31'
       sdk_asset_pattern:
         description: 'Filter nama file asset SDK (kosongkan untuk unduh semua asset di tag release)'
         required: false
@@ -59,7 +59,7 @@ jobs:
           RAW_SDKT: ${{ secrets.SDKT }}
           DEFAULT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SDK_REPO: blueeyesx/SDK-Symbian-S60
-          RELEASE_TAG: ${{ inputs.release_tag || 'sdk1' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'mirror-s60v31' }}
           ASSET_PATTERN: ${{ inputs.sdk_asset_pattern }}
         run: |
           set -euo pipefail
