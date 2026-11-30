@@ -1,5 +1,8 @@
 name: Build S60v3.1 FP1 SIS/SISX (Ubuntu)
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ main, master ]
@@ -8,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag release di blueeyesx/SDK-Symbian-S60 (default: sdk1)'
+        description: 'Tag release SDK di repository N-PSX'
         required: false
-        default: 'mirror-s60v31'
+        default: 'sdks60v31'
       sdk_asset_pattern:
         description: 'Filter nama file asset SDK (kosongkan untuk unduh semua asset di tag release)'
         required: false
@@ -58,8 +61,8 @@ jobs:
         env:
           RAW_SDKT: ${{ secrets.SDKT }}
           DEFAULT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SDK_REPO: blueeyesx/SDK-Symbian-S60
-          RELEASE_TAG: ${{ inputs.release_tag || 'mirror-s60v31' }}
+          SDK_REPO: blueeyesx/N-PSX
+          RELEASE_TAG: ${{ inputs.release_tag || 'sdks60v31' }}
           ASSET_PATTERN: ${{ inputs.sdk_asset_pattern }}
         run: |
           set -euo pipefail
