@@ -231,9 +231,9 @@ jobs:
           while IFS= read -r cand; do
             [ -z "$cand" ] && continue
             echo "Menguji kandidat Perl: $cand ($(file -b "$cand"))"
-            PERL_OUT=$(wine "$cand" -e 'print "PERL_WINE_OK\n"' 2>&1 || true)
+            PERL_OUT=$(wine "$cand" -MFindBin -e 'print "PERL_FIND_BIN_OK\n"' 2>&1 || true)
             echo "$PERL_OUT"
-            if echo "$PERL_OUT" | grep -q "PERL_WINE_OK"; then
+            if echo "$PERL_OUT" | grep -q "PERL_FIND_BIN_OK"; then
               WORKING_PERL="$cand"
               echo "Kandidat Perl berhasil dijalankan di Wine: $WORKING_PERL"
               break
@@ -267,9 +267,9 @@ jobs:
                   CAND_PERL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "perl.exe" | head -n 1)
                   if [ -n "$CAND_PERL" ]; then
                     echo "Menguji Strawberry Perl: $CAND_PERL"
-                    PERL_OUT=$(wine "$CAND_PERL" -e 'print "PERL_WINE_OK\n"' 2>&1 || true)
+                    PERL_OUT=$(wine "$CAND_PERL" -MFindBin -e 'print "PERL_FIND_BIN_OK\n"' 2>&1 || true)
                     echo "$PERL_OUT"
-                    if echo "$PERL_OUT" | grep -q "PERL_WINE_OK"; then
+                    if echo "$PERL_OUT" | grep -q "PERL_FIND_BIN_OK"; then
                       WORKING_PERL="$CAND_PERL"
                       echo "Strawberry Perl berhasil dijalankan di Wine: $WORKING_PERL"
                       break
