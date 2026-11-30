@@ -467,7 +467,7 @@ jobs:
           if [ -f "$PROJ_ICON_DIR/NPSX.svg" ]; then
             cat > "$SDK_PARENT/step_mif.bat" << EOF
           @echo off
-          set EPOCROOT=\
+          set EPOCROOT=\symbian-root\
           set PATH=${WIN_SDK_PATH};%PATH%
           S:
           cd \project\icon
@@ -515,7 +515,7 @@ jobs:
 
           cat > "$SDK_PARENT/step_build.bat" << EOF
           @echo off
-          set EPOCROOT=\
+          set EPOCROOT=\symbian-root\
           echo EPOCROOT=[%EPOCROOT%]
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           set PERL5LIB=S:\perllib
@@ -579,7 +579,7 @@ jobs:
 
           cat > "$SDK_PARENT/step_pkg.bat" << EOF
           @echo off
-          set EPOCROOT=\
+          set EPOCROOT=\symbian-root\
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           S:
           cd \project\group
