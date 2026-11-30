@@ -163,6 +163,21 @@ jobs:
               unshield l data1.cab | head -n 80 || true
               unshield x -d "$SDK_DIR/installshield-extracted" data1.cab
             )
+
+            # Cabinet luar berisi media InstallShield tahap kedua. Payload SDK
+            # berada di SelfRegFiles2/data2.cab dan dipasangkan dengan data1.hdr.
+            NESTED_DIR="$SDK_DIR/installshield-extracted/SelfRegFiles2"
+            if [ -s "$NESTED_DIR/data1.cab" ] && [ -s "$NESTED_DIR/data1.hdr" ] && [ -s "$NESTED_DIR/data2.cab" ]; then
+              echo "Cabinet InstallShield bertingkat ditemukan; mengekstrak payload SDK..."
+              mkdir -p "$SDK_DIR/sdk-payload"
+              (
+                cd "$NESTED_DIR"
+                unshield l data1.cab | head -n 100 || true
+                unshield x -d "$SDK_DIR/sdk-payload" data1.cab
+              )
+            else
+              echo "::warning::Pasangan data1.cab/data1.hdr/data2.cab tahap kedua tidak lengkap."
+            fi
           else
             echo "::warning::setup.exe/data1.cab InstallShield tidak ditemukan; lanjutkan pencarian SDK biasa."
           fi
