@@ -375,24 +375,35 @@ jobs:
             fi
           fi
 
-          # Nama file SDK ini memakai huruf kecil: e32plat.pm (Linux case-sensitive).
-          # Cari tanpa membedakan kapitalisasi agar patch mengenai modul yang dipakai bldmake.
-          E32PLAT=$(find "$SDK_PARENT/epoc32" -type f -iname "e32plat.pm" | head -n 1 || true)
-          if [ -z "$E32PLAT" ] || [ ! -f "$E32PLAT" ]; then
-            echo "::error::Modul e32plat.pm tidak ditemukan di dalam epoc32."
-            find "$SDK_PARENT/epoc32" -type f -iname "*e32plat*" -print
+          # SDK memakai e32plat.pm, sedangkan bldmake.pl memanggil E32Plat.pm.
+          # Patch semua salinan dengan pencarian case-insensitive dan verifikasi isi file.
+          mapfile -t E32PLAT_FILES < <(find "$SDK_PARENT" -type f -iname "e32plat.pm" -print)
+          if [ "${#E32PLAT_FILES[@]}" -eq 0 ]; then
+            echo "::error::Modul e32plat.pm tidak ditemukan di SDK."
+            find "$SDK_PARENT" -type f -iname "*e32plat*" -print
             exit 1
           fi
 
-          echo "Memeriksa sintaks Perl lama pada: $E32PLAT"
-          perl -0777 -pi -e 's/defined\s*\(\s*%([A-Za-z_]\w*)\s*\)/scalar(keys %$1)/g; s/defined\s*\(\s*\@([A-Za-z_]\w*)\s*\)/scalar(\@$1)/g' "$E32PLAT"
+          python3 - "${E32PLAT_FILES[@]}" << 'PYEOF'
+          import pathlib, re, sys
+          for name in sys.argv[1:]:
+              p = pathlib.Path(name)
+              data = p.read_text(encoding="latin-1")
+              data, hashes = re.subn(r'defined\s*\(\s*%([A-Za-z_]\w*)\s*\)', r'scalar(keys %\1)', data)
+              data, arrays = re.subn(r'defined\s*\(\s*@([A-Za-z_]\w*)\s*\)', r'scalar(@\1)', data)
+              p.write_text(data, encoding="latin-1")
+              print(f"PATCHED {p}: hash={hashes}, array={arrays}")
+              if re.search(r'defined\s*\(\s*[%@]', data):
+                  raise SystemExit(f"ERROR: sintaks Perl lama masih ada pada {p}")
+          PYEOF
 
-          if grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' "$E32PLAT"; then
-            echo "::error::Sintaks defined hash/array masih ditemukan setelah patch."
-            sed -n '280,295p' "$E32PLAT"
+          echo "Memastikan modul yang akan dipakai bldmake:"
+          find "$SDK_PARENT/epoc32/tools" -maxdepth 1 -type f -iname "e32plat.pm" -exec sh -c 'echo "FILE=$1"; grep -n "defined[[:space:]]*([[:space:]]*%" "$1" || true; sed -n "285,292p" "$1"' _ {} \;
+          if find "$SDK_PARENT/epoc32/tools" -maxdepth 1 -type f -iname "e32plat.pm" -exec grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' {} \; | grep -q .; then
+            echo "::error::Modul e32plat.pm di epoc32/tools masih memiliki sintaks Perl lama."
             exit 1
           fi
-          echo "E32Plat.pm berhasil diperiksa dan tidak lagi memakai defined hash/array."
+          echo "Semua salinan e32plat.pm sudah diperiksa."
           # Uji GCCE secara langsung lewat Wine
           echo "Menguji GCCE di Wine: $GCC_EXE"
           wine "$GCC_EXE" --version
