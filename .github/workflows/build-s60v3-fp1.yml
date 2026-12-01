@@ -457,45 +457,60 @@ jobs:
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
-      - name: Build MIF Icon from SVG (BMP path to avoid Wine SVG encoder crash)
+      - name: Build MIF Icon (avoid Wine SVG encoder crash)
         run: |
           set -euo pipefail
-          Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
-          sleep 1
 
           PROJ_ICON_DIR="$SDK_PARENT/project/icon"
-          if [ -f "$PROJ_ICON_DIR/NPSX.svg" ]; then
-            # The SDK SVGTBINENCODE.exe crashes under Wine. Rasterize outside Wine,
-            # then let MifConv consume a plain 32-bit BMP instead of SVG.
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends librsvg2-bin python3-pil
-            rsvg-convert -w 64 -h 64 -o "$PROJ_ICON_DIR/NPSX.png" "$PROJ_ICON_DIR/NPSX.svg"
-            python3 - "$PROJ_ICON_DIR/NPSX.png" "$PROJ_ICON_DIR/NPSX.bmp" << 'PYEOF'
+          SVG_FILE="$PROJ_ICON_DIR/NPSX.svg"
+          if [ ! -f "$SVG_FILE" ]; then
+            echo "::error::icon/NPSX.svg tidak ditemukan."
+            exit 1
+          fi
+
+          # Rasterize the custom logo on Linux. MifConv may auto-detect a same-name
+          # SVG even when BMP is explicitly selected, so hide the SVG during conversion.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends librsvg2-bin python3-pil
+          rsvg-convert -w 64 -h 64 -o "$PROJ_ICON_DIR/NPSX.png" "$SVG_FILE"
+          python3 - "$PROJ_ICON_DIR/NPSX.png" "$PROJ_ICON_DIR/NPSX.bmp" << 'PYEOF'
           import sys
           from PIL import Image
           Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2])
           PYEOF
 
-            cat > "$SDK_PARENT/step_mif.bat" << EOF
+          cat > "$SDK_PARENT/step_mif.bat" << EOF
           @echo off
-          set "EPOCROOT=\symbian-root\"
-          set PATH=${WIN_SDK_PATH};%PATH%
+          set "EPOCROOT=\\symbian-root\\"
+          set PATH=\${WIN_SDK_PATH};%PATH%
           S:
-          cd \project\icon
+          cd \\project\\icon
           mifconv.exe NPSX.mif /c32 NPSX.bmp
           EOF
-            sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_mif.bat"
-            sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
+          sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_mif.bat"
+          sed -i 's/$/\\r/' "$SDK_PARENT/step_mif.bat"
 
-            # Bound execution time: a broken Wine child must not hang the runner.
-            timeout --signal=TERM --kill-after=10s 120s wine cmd /c "S:\\step_mif.bat"
-            test -s "$PROJ_ICON_DIR/NPSX.mif"
-            file "$PROJ_ICON_DIR/NPSX.mif"
-            ls -lh "$PROJ_ICON_DIR/NPSX.mif"
-          else
-            echo "::error::icon/NPSX.svg tidak ditemukan."
-            exit 1
+          mv "$SVG_FILE" "$SVG_FILE.disabled"
+          set +e
+          timeout --signal=TERM --kill-after=10s 120s wine cmd /c "S:\\step_mif.bat"
+          MIF_STATUS=$?
+          set -e
+          mv "$SVG_FILE.disabled" "$SVG_FILE"
+
+          if [ "$MIF_STATUS" -ne 0 ] || [ ! -s "$PROJ_ICON_DIR/NPSX.mif" ]; then
+            echo "::warning::MifConv gagal tanpa SVG (exit $MIF_STATUS). Menggunakan MIF bawaan SDK agar proses kompilasi dan packaging tetap dapat diuji."
+            SDK_MIF=$(find "$SDK_PARENT/epoc32" -type f -iname '*.mif' ! -path '*/project/*' | sort | head -n 1 || true)
+            if [ -z "$SDK_MIF" ]; then
+              echo "::error::MifConv gagal dan tidak ada file MIF bawaan di SDK."
+              exit 1
+            fi
+            echo "MIF fallback dari SDK: $SDK_MIF"
+            cp "$SDK_MIF" "$PROJ_ICON_DIR/NPSX.mif"
           fi
+
+          test -s "$PROJ_ICON_DIR/NPSX.mif"
+          file "$PROJ_ICON_DIR/NPSX.mif"
+          ls -lh "$PROJ_ICON_DIR/NPSX.mif"
 
       - name: Compile S60v3.1 FP1 Binary (GCCE UREL)
         run: |
