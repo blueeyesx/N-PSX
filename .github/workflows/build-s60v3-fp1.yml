@@ -785,13 +785,30 @@ jobs:
           )
           # Buang suffix rusak "libgcc.a\include" yang terbelah oleh makmake.pl.
           # Direktori include yang diperlukan sudah dinyatakan oleh MMP/SDK.
-          fixed, n_incdir = re.subn(
-              # Keep CRLF intact: dot must not consume the carriage return.
-              # Remove the orphaned continuation line from the malformed INCDIR.
-              r'(?m)^INCDIR[ \\t]*=[^\\r\\n]*(?:\\r?\\n\\\\include")?',
-              lambda _m: r'INCDIR = $(INCLUDE_OPTION) $(EPOCROOT)epoc32\\include $(INCLUDE_OPTION) $(EPOCROOT)epoc32\\include\\libc $(INCLUDE_OPTION) $(EPOCROOT)epoc32\\include\\variant $(INCLUDE_OPTION) $(EPOCROOT)epoc32\\include\\gcce',
-              fixed
-          )
+          # Normalize the generated INCDIR by physical lines. This avoids
+          # regex/CRLF ambiguity and removes the orphaned continuation line.
+          lines = fixed.splitlines(keepends=True)
+          normalized = []
+          n_incdir = 0
+          i = 0
+          while i < len(lines):
+              line = lines[i]
+              if line.startswith("INCDIR") and "=" in line:
+                  n_incdir += 1
+                  ending = "\\r\\n" if line.endswith("\\r\\n") else "\\n"
+                  normalized.append(
+                      "INCDIR = $(INCLUDE_OPTION) $(EPOCROOT)epoc32/include "
+                      "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/libc "
+                      "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/variant "
+                      "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/gcce" + ending
+                  )
+                  i += 1
+                  if i < len(lines) and lines[i].strip() == r"\\include\"":
+                      i += 1
+                  continue
+              normalized.append(line)
+              i += 1
+          fixed = "".join(normalized)
           print(f"INCDIR normalized={n_incdir}")
           if n_incdir != 1:
               raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
