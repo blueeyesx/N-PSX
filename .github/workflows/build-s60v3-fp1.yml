@@ -806,8 +806,7 @@ jobs:
           )
           # Buang suffix rusak "libgcc.a\include" yang terbelah oleh makmake.pl.
           # Direktori include yang diperlukan sudah dinyatakan oleh MMP/SDK.
-          # Normalize the generated INCDIR by physical lines. This avoids
-          # regex/CRLF ambiguity and removes the orphaned continuation line.
+          # Normalize generated INCDIR and join GCCE's physically split include argument.
           lines = fixed.splitlines(keepends=True)
           normalized = []
           n_incdir = 0
@@ -816,7 +815,7 @@ jobs:
               line = lines[i]
               if line.startswith("INCDIR") and "=" in line:
                   n_incdir += 1
-                  ending = "\\r\\n" if line.endswith("\\r\\n") else "\\n"
+                  ending = "\r\n" if line.endswith("\r\n") else "\n"
                   normalized.append(
                       "INCDIR = $(INCLUDE_OPTION) $(EPOCROOT)epoc32/include "
                       "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/libc "
@@ -824,23 +823,21 @@ jobs:
                       "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/gcce" + ending
                   )
                   i += 1
-                  if i < len(lines) and lines[i].strip() == r"\\include\"":
+                  if i < len(lines) and lines[i].strip() == r'\include"':
                       i += 1
                   continue
               normalized.append(line)
               i += 1
-          # GCCE 2005-Q1C memecah argumen include internal menjadi dua
-          # baris fisik. Baris kedua kehilangan TAB recipe dan membuat GNU Make
-          # berhenti dengan "missing separator". Satukan pola yang teridentifikasi.
+
           merged = []
           merge_count = 0
           i = 0
           while i < len(normalized):
               line = normalized[i]
               if (i + 1 < len(normalized)
-                  and '-I "\"libgcc.a' in line
-                  and normalized[i + 1].lstrip().startswith(r"\..\lib\gcc\arm-none-symbianelf")
-                  and "include" in normalized[i + 1]):
+                  and '-I "\\\"libgcc.a' in line
+                  and normalized[i + 1].lstrip().startswith(r"\..\\lib\\gcc\\arm-none-symbianelf")
+                  and "include" in normalized[i + 1].lower()):
                   ending = "\r\n" if line.endswith("\r\n") else "\n"
                   merged.append(line.rstrip("\r\n") + normalized[i + 1].strip() + ending)
                   merge_count += 1
@@ -853,13 +850,7 @@ jobs:
           if n_incdir != 1:
               raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
           if merge_count == 0:
-              print("DIAGNOSTIK: baris makefile yang memuat libgcc/include:")
-              for j, candidate in enumerate(normalized):
-                  if "libgcc" in candidate.lower() or ("include" in candidate.lower() and j > 0):
-                      for k in range(max(0, j - 1), min(len(normalized), j + 3)):
-                          print(f"MAKEFILE {k + 1}: {normalized[k].rstrip()!r}")
-                      print("---")
-              raise SystemExit("ERROR: pola include GCCE belum cocok; diagnostik dicetak untuk perbaikan berikutnya")
+              raise SystemExit("ERROR: baris include GCCE terpecah tidak ditemukan")
           p.write_bytes(fixed.encode("latin-1"))
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
