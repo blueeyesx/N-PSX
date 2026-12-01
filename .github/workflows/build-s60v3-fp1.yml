@@ -859,6 +859,21 @@ jobs:
           if merge_count == 0:
               raise SystemExit("ERROR: baris include GCCE terpecah tidak ditemukan")
           p.write_bytes(fixed.encode("latin-1"))
+          # Baca ulang file yang benar-benar akan diparsing GNU Make.
+          raw_after = p.read_bytes()
+          raw_lines = raw_after.split(b"\\n")
+          target_line = next((i for i, line in enumerate(raw_lines) if b"CHECKSOURCEUREL" in line), None)
+          crlf_count = raw_after.count(b"\\r\\n")
+          lf_count = raw_after.count(b"\\n")
+          cr_count = raw_after.count(b"\\r")
+          print("RAW LINE ENDINGS: CRLF=%d LF=%d CR=%d" % (crlf_count, lf_count, cr_count))
+          if target_line is not None:
+              print("RAW BYTE DIAGNOSTICS around CHECKSOURCEUREL (1-based):")
+              for idx in range(max(0, target_line - 4), min(len(raw_lines), target_line + 5)):
+                  chunk = raw_lines[idx]
+                  print("RAW %d: repr=%r hex=%s" % (idx + 1, chunk, chunk.hex(" ")))
+          else:
+              print("RAW DIAGNOSTIC: CHECKSOURCEUREL tidak ditemukan")
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
               if 78 <= n <= 94 or 3688 <= n <= 3700:
