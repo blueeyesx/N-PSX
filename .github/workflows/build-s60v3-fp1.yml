@@ -572,10 +572,49 @@ jobs:
           for name in dict.fromkeys(sys.argv[1:]):
               p = pathlib.Path(name)
               s = p.read_text(encoding="latin-1")
-              s, n_hash = re.subn(r'defined\s*\(\s*%([A-Za-z_]\w*)\s*\)', r'scalar(keys %\1)', s)
-              s, n_array = re.subn(r'defined\s*\(\s*@([A-Za-z_]\w*)\s*\)', r'scalar(@\1)', s)
-              # SDK 9.2 juga memakai bentuk lama tanpa tanda kurung dan hash-reference.
-              s = s.replace('defined %{$Plat{$BSF}}', 'scalar(keys %{$Plat{$BSF}})')
+              # Ubah defined pada hash/array, termasuk hash-reference bertingkat
+              # dan bentuk lama tanpa tanda kurung yang dipakai SDK S60 3.1.
+              def patch_defined_collections(source):
+                  pattern = re.compile(r'\bdefined\b\s*')
+                  edits = []
+                  for match in pattern.finditer(source):
+                      pos = match.end()
+                      parenthesized = pos < len(source) and source[pos] == '('
+                      if parenthesized:
+                          pos += 1
+                          while pos < len(source) and source[pos].isspace():
+                              pos += 1
+                      if pos >= len(source) or source[pos] not in '%@':
+                          continue
+                      kind = source[pos]
+                      start = pos
+                      pos += 1
+                      if kind == '%' and pos < len(source) and source[pos] == '{':
+                          depth = 0
+                          while pos < len(source):
+                              if source[pos] == '{':
+                                  depth += 1
+                              elif source[pos] == '}':
+                                  depth -= 1
+                                  if depth == 0:
+                                      pos += 1
+                                      break
+                              pos += 1
+                      else:
+                          while pos < len(source) and (source[pos].isalnum() or source[pos] == '_'):
+                              pos += 1
+                      expr = source[start:pos]
+                      end = pos
+                      while end < len(source) and source[end].isspace():
+                          end += 1
+                      if parenthesized and end < len(source) and source[end] == ')':
+                          end += 1
+                      converted = 'scalar(keys ' + expr + ')' if kind == '%' else 'scalar(' + expr + ')'
+                      edits.append((match.start(), end, converted))
+                  for start, end, converted in reversed(edits):
+                      source = source[:start] + converted + source[end:]
+                  return source, len(edits)
+              s, n_collections = patch_defined_collections(s)
               p.write_text(s, encoding="latin-1")
               print(f"FINAL PATCH {p}: hash={n_hash}, array={n_array}")
               if re.search(r'defined\s*\(\s*[%@]', s):
