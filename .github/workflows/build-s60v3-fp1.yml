@@ -825,10 +825,10 @@ jobs:
           GENERATED_MAKEFILE=$(find "$SDK_PARENT" -type f -iname "NPSX.GCCE" | head -n 1 || true)
           if [ -n "$GENERATED_MAKEFILE" ]; then
             echo "Makefile ditemukan: $GENERATED_MAKEFILE"
-            echo "--- Baris 78-92 ---"
-            nl -ba "$GENERATED_MAKEFILE" | sed -n '78,92p'
-            echo "--- Byte baris 85 ---"
-            sed -n '85p' "$GENERATED_MAKEFILE" | od -An -tx1c
+            echo "--- Baris 100-120 ---"
+            nl -ba "$GENERATED_MAKEFILE" | sed -n '100,120p'
+            echo "--- Byte baris 113 ---"
+            sed -n '113p' "$GENERATED_MAKEFILE" | od -An -tx1c
           else
             echo "::error::NPSX.GCCE tidak ditemukan di epoc32/build."
             echo "Mencari makefile di seluruh SDK:"
