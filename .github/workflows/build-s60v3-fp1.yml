@@ -385,14 +385,14 @@ jobs:
               if path.is_file() and path.suffix.lower() in (".pl", ".pm"):
                   try: src = path.read_text(encoding="latin-1")
                   except OSError: continue
-                  dst = re.sub(r"defined\\s*\\(\\s*%([A-Za-z_]\\w*)\\s*\\)", lambda m: "(keys %" + m.group(1) + ")", src)
-                  dst = re.sub(r"defined\\s*\\(\\s*@([A-Za-z_]\\w*)\\s*\\)", lambda m: "(scalar @" + m.group(1) + ")", dst)
-                  dst = re.sub(r"defined\\s+%([A-Za-z_]\\w*)", lambda m: "(keys %" + m.group(1) + ")", dst)
-                  dst = re.sub(r"defined\\s+@([A-Za-z_]\\w*)", lambda m: "(scalar @" + m.group(1) + ")", dst)
+                  dst = re.sub(r"defined\s*\(\s*%([A-Za-z_]\w*)\s*\)", lambda m: "(keys %" + m.group(1) + ")", src)
+                  dst = re.sub(r"defined\s*\(\s*@([A-Za-z_]\w*)\s*\)", lambda m: "(scalar @" + m.group(1) + ")", dst)
+                  dst = re.sub(r"defined\s+%([A-Za-z_]\w*)", lambda m: "(keys %" + m.group(1) + ")", dst)
+                  dst = re.sub(r"defined\s+@([A-Za-z_]\w*)", lambda m: "(scalar @" + m.group(1) + ")", dst)
                   if dst != src: path.write_text(dst, encoding="latin-1"); changed.append(str(path))
-          print("Patched legacy Perl files:", *changed, sep="\\n  ")
+          print("Patched legacy Perl files:", *changed, sep="\n  ")
           PYEOF
-            if grep -nE 'defined[[:space:]]*\\([[:space:]]*[%@]' "$SDK_PARENT/epoc32/tools/E32Plat.pm"; then
+            if grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' "$SDK_PARENT/epoc32/tools/E32Plat.pm"; then
               echo "::error::Legacy defined hash/array syntax remains in E32Plat.pm."
               exit 1
             fi
