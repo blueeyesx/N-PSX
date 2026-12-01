@@ -375,11 +375,12 @@ jobs:
             fi
           fi
 
-          # Patch tepat modul yang dilaporkan bldmake.pl: S:\\epoc32\\tools\\E32Plat.pm
-          E32PLAT="$SDK_PARENT/epoc32/tools/E32Plat.pm"
-          if [ ! -f "$E32PLAT" ]; then
-            echo "::error::E32Plat.pm tidak ditemukan pada lokasi yang dipakai bldmake: $E32PLAT"
-            find "$SDK_PARENT/epoc32" -iname "E32Plat.pm" -print
+          # Nama file SDK ini memakai huruf kecil: e32plat.pm (Linux case-sensitive).
+          # Cari tanpa membedakan kapitalisasi agar patch mengenai modul yang dipakai bldmake.
+          E32PLAT=$(find "$SDK_PARENT/epoc32" -type f -iname "e32plat.pm" | head -n 1 || true)
+          if [ -z "$E32PLAT" ] || [ ! -f "$E32PLAT" ]; then
+            echo "::error::Modul e32plat.pm tidak ditemukan di dalam epoc32."
+            find "$SDK_PARENT/epoc32" -type f -iname "*e32plat*" -print
             exit 1
           fi
 
