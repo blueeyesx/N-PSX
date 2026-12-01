@@ -557,6 +557,32 @@ jobs:
           Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
           sleep 1
 
+          # Patch ulang tepat di lokasi yang akan dibaca bldmake saat kompilasi.
+          LOWER_E32PLAT="$SDK_PARENT/epoc32/tools/e32plat.pm"
+          UPPER_E32PLAT="$SDK_PARENT/epoc32/tools/E32Plat.pm"
+          if [ ! -f "$LOWER_E32PLAT" ] && [ -f "$UPPER_E32PLAT" ]; then LOWER_E32PLAT="$UPPER_E32PLAT"; fi
+          if [ ! -f "$LOWER_E32PLAT" ]; then
+            echo "::error::E32Plat.pm tidak ditemukan tepat di epoc32/tools."
+            find "$SDK_PARENT/epoc32/tools" -maxdepth 1 -iname '*e32plat*' -print
+            exit 1
+          fi
+          cp -f "$LOWER_E32PLAT" "$UPPER_E32PLAT"
+          python3 - "$LOWER_E32PLAT" "$UPPER_E32PLAT" << 'PYEOF'
+          import pathlib, re, sys
+          for name in dict.fromkeys(sys.argv[1:]):
+              p = pathlib.Path(name)
+              s = p.read_text(encoding="latin-1")
+              s, n_hash = re.subn(r'defined\s*\(\s*%([A-Za-z_]\w*)\s*\)', r'scalar(keys %\1)', s)
+              s, n_array = re.subn(r'defined\s*\(\s*@([A-Za-z_]\w*)\s*\)', r'scalar(@\1)', s)
+              p.write_text(s, encoding="latin-1")
+              print(f"FINAL PATCH {p}: hash={n_hash}, array={n_array}")
+              if re.search(r'defined\s*\(\s*[%@]', s):
+                  raise SystemExit(f"Masih ada sintaks Perl lama di {p}")
+          PYEOF
+          echo "Baris 289 setelah patch:"
+          sed -n '285,292p' "$UPPER_E32PLAT"
+          test -z "$(grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' "$UPPER_E32PLAT" || true)"
+
           cat > "$SDK_PARENT/step_build.bat" << EOF
           @echo off
           set "EPOCROOT=\symbian-root\"
