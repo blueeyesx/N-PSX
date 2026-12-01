@@ -849,7 +849,7 @@ jobs:
           # makmake.pl can indent a make target label with a TAB.
           # GNU Make then treats it as a recipe line and reports "missing separator".
           fixed, target_count = re.subn(
-              r'(?m)^[ \\t]+(?=[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*:)',
+              r'(?m)^[ \t]+(?=[A-Za-z_][A-Za-z0-9_.-]*[ \t]*:)',
               '',
               fixed
           )
