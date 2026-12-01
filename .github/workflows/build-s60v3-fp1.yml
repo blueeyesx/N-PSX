@@ -836,7 +836,7 @@ jobs:
           p.write_bytes(fixed.encode("latin-1"))
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
-              if 78 <= n <= 94:
+              if 78 <= n <= 94 or 3688 <= n <= 3700:
                   print(f"{n:4}: {line}")
           if re.search(r'(?m)^[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(?::=|\?=|\+=|=)', fixed):
               raise SystemExit("ERROR: masih ada assignment dengan indentasi")
