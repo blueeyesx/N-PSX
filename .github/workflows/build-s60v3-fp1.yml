@@ -674,62 +674,33 @@ jobs:
           data = p.read_text().replace("\r", "").replace("\n", "\r\n")
           p.write_bytes(data.encode())
           PYEOF
-            # makmake.pl menulis NPSX.GCCE lalu langsung memanggil GNU Make.
-            # Jalankan watcher lebih dahulu agar assignment TAB diperbaiki
-            # segera setelah makefile selesai dibuat, sebelum target LIBRARY dibaca.
-            cat > "$SDK_PARENT/patch_makefile_watcher.py" << 'PYEOF'
-          import pathlib, re, sys, time
-          root = pathlib.Path(sys.argv[1])
-          deadline = time.monotonic() + 90
-          while time.monotonic() < deadline:
-              for p in root.rglob("NPSX.GCCE"):
-                  try:
-                      raw = p.read_bytes()
-                      source = raw.decode("latin-1")
-                  except OSError:
-                      continue
-                  if "CC_INSTALL_PATH" not in source or "GCC_LIB_PATH" not in source:
-                      continue
-                  time.sleep(0.025)
-                  try:
-                      latest = p.read_bytes()
-                  except OSError:
-                      continue
-                  if latest != raw:
-                      continue
-                  lines = latest.decode("latin-1").splitlines(keepends=True)
-                  count = 0
-                  fixed = []
-                  for line in lines:
-                      stripped = line.lstrip(" \t")
-                      if stripped != line and re.match(r'^[A-Za-z_]\w*\s*(?::=|\?=|\+=|=)', stripped):
-                          line = stripped
-                          count += 1
-                      fixed.append(line)
-                  p.write_bytes("".join(fixed).encode("latin-1"))
-                  print(f"WATCHER PATCHED {p}; assignments fixed={count}", flush=True)
-                  for n, line in enumerate("".join(fixed).splitlines(), 1):
-                      if 80 <= n <= 92:
-                          print(f"{n:4}: {line}", flush=True)
-                  if count < 1:
-                      raise SystemExit("WATCHER ERROR: no assignment indentation was corrected")
-                  sys.exit(0)
-              time.sleep(0.005)
-          raise SystemExit("WATCHER ERROR: NPSX.GCCE was not generated within 90 seconds")
-          PYEOF
-            python3 "$SDK_PARENT/patch_makefile_watcher.py" "$SDK_PARENT/epoc32/BUILD" &
-            WATCHER_PID=$!
-            set +e
-            wine cmd /c "S:\\step_makefile.bat"
-            BUILD_STATUS=$?
-            wait "$WATCHER_PID"
-            WATCHER_STATUS=$?
-            set -e
-            if [ "$BUILD_STATUS" -ne 0 ]; then
-              echo "::error::makmake.pl failed (status $BUILD_STATUS)"
-            elif [ "$WATCHER_STATUS" -ne 0 ]; then
-              echo "::error::Watcher failed to patch NPSX.GCCE before GNU Make."
+            # Intersep pemanggilan GNU Make dari makmake.pl. Wrapper ini
+            # memperbaiki assignment pada NPSX.GCCE tepat sebelum make asli
+            # berjalan, sehingga tidak bergantung pada polling/race condition.
+            MAKE_EXE="$SDK_PARENT/epoc32/tools/make.exe"
+            if [ ! -f "$MAKE_EXE" ]; then
+              echo "::error::SDK make.exe tidak ditemukan: $MAKE_EXE"
               BUILD_STATUS=2
+            else
+              mv "$MAKE_EXE" "$SDK_PARENT/epoc32/tools/make.real.exe"
+              cat > "$SDK_PARENT/epoc32/tools/make.bat" << 'BAT_EOF'
+          @echo off
+          S:\wperl\perl.exe -i.bak -pe "s/^[ \t]+(?=(CC_INSTALL_PATH|GCC_LIB_PATH|STATIC_LIBS)[ \t]*=)//" "%EPOCROOT%BUILD\project\group\NPSX\GCCE\NPSX.GCCE"
+          if errorlevel 1 exit /b %errorlevel%
+          S:\epoc32\tools\make.real.exe %*
+          exit /b %errorlevel%
+          BAT_EOF
+              python3 - "$SDK_PARENT/epoc32/tools/make.bat" << 'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_text().replace("\r", "").replace("\n", "\r\n")
+          p.write_bytes(data.encode("ascii"))
+          PYEOF
+              echo "GNU Make wrapper installed at $MAKE_EXE"
+              set +e
+              wine cmd /c "S:\\step_makefile.bat"
+              BUILD_STATUS=$?
+              set -e
             fi
           fi
 
