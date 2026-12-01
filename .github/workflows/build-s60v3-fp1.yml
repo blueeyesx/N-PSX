@@ -687,7 +687,7 @@ jobs:
             cat > "$SDK_PARENT/step_compile.bat" << EOF
           @echo off
           set "EPOCROOT=\symbian-root\"
-          set PATH=\${WIN_SDK_PATH};C:\windows\system32;C:\windows
+          set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           set PERL5LIB=S:\perllib
           S:
           cd \project\group
