@@ -787,7 +787,7 @@ jobs:
           # Direktori include yang diperlukan sudah dinyatakan oleh MMP/SDK.
           fixed, n_incdir = re.subn(
               r'(?m)^INCDIR[ \t]*=.*(?:\r?\n[ \t]*\\include")?',
-              r'INCDIR = $(INCLUDE_OPTION) \project\inc $(INCLUDE_OPTION) \symbian-root\EPOC32\include $(INCLUDE_OPTION) \symbian-root\EPOC32\include\libc $(INCLUDE_OPTION) \symbian-root\epoc32\include\variant',
+              lambda _m: r'INCDIR = $(INCLUDE_OPTION) \project\inc $(INCLUDE_OPTION) \symbian-root\EPOC32\include $(INCLUDE_OPTION) \symbian-root\EPOC32\include\libc $(INCLUDE_OPTION) \symbian-root\epoc32\include\variant',
               fixed
           )
           print(f"INCDIR normalized={n_incdir}")
