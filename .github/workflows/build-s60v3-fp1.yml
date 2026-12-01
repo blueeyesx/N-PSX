@@ -397,13 +397,24 @@ jobs:
                   raise SystemExit(f"ERROR: sintaks Perl lama masih ada pada {p}")
           PYEOF
 
-          echo "Memastikan modul yang akan dipakai bldmake:"
-          find "$SDK_PARENT/epoc32/tools" -maxdepth 1 -type f -iname "e32plat.pm" -exec sh -c 'echo "FILE=$1"; grep -n "defined[[:space:]]*([[:space:]]*%" "$1" || true; sed -n "285,292p" "$1"' _ {} \;
-          if find "$SDK_PARENT/epoc32/tools" -maxdepth 1 -type f -iname "e32plat.pm" -exec grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' {} \; | grep -q .; then
-            echo "::error::Modul e32plat.pm di epoc32/tools masih memiliki sintaks Perl lama."
+          # Wine menjalankan bldmake melalui nama Windows E32Plat.pm.
+          # Buat salinan dengan kapitalisasi persis yang diminta, karena filesystem Linux case-sensitive.
+          LOWER_E32PLAT="$SDK_PARENT/epoc32/tools/e32plat.pm"
+          UPPER_E32PLAT="$SDK_PARENT/epoc32/tools/E32Plat.pm"
+          if [ ! -f "$LOWER_E32PLAT" ]; then
+            LOWER_E32PLAT=$(find "$SDK_PARENT" -type f -iname "e32plat.pm" | head -n 1 || true)
+          fi
+          if [ -z "$LOWER_E32PLAT" ] || [ ! -f "$LOWER_E32PLAT" ]; then
+            echo "::error::File sumber e32plat.pm tidak ditemukan."
             exit 1
           fi
-          echo "Semua salinan e32plat.pm sudah diperiksa."
+          cp -f "$LOWER_E32PLAT" "$UPPER_E32PLAT"
+          echo "Modul eksplisit untuk bldmake: $UPPER_E32PLAT"
+          if grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' "$UPPER_E32PLAT"; then
+            echo "::error::E32Plat.pm masih memiliki sintaks Perl lama setelah penyalinan."
+            exit 1
+          fi
+          echo "Memastikan E32Plat.pm yang diminta bldmake sudah kompatibel."
           # Uji GCCE secara langsung lewat Wine
           echo "Menguji GCCE di Wine: $GCC_EXE"
           wine "$GCC_EXE" --version
