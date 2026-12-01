@@ -675,11 +675,10 @@ jobs:
           data = p.read_text().replace("\r", "").replace("\n", "\r\n")
           p.write_bytes(data.encode())
           PYEOF
-            # makmake.pl memakai CommonFileTools/tools/make.exe, bukan epoc32/tools/make.exe.
-            # Intersep executable yang benar dengan wrapper PE agar file diperbaiki
-            # tepat setelah dibuat dan sebelum GNU Make membacanya.
-            COMMON_MAKE=$(find "$SDK_PARENT" -type f -ipath '*/CommonFileTools/tools/make.exe' | head -n 1 || true)
-            REAL_MAKE="$SDK_PARENT/epoc32/tools/make.exe"
+            # makmake.pl pada log build ini menjalankan S:\epoc32\tools\make.exe secara langsung.
+            # Pasang interceptor tepat di executable tersebut, lalu jalankan backup aslinya.
+            COMMON_MAKE="$SDK_PARENT/epoc32/tools/make.exe"
+            REAL_MAKE="$SDK_PARENT/epoc32/tools/make.exe.npsx-original"
             if [ -z "$COMMON_MAKE" ] || [ ! -f "$REAL_MAKE" ]; then
               echo "::error::CommonFileTools make.exe atau GNU Make SDK tidak ditemukan."
               echo "CommonFileTools: \${COMMON_MAKE:-tidak ditemukan}"
@@ -731,7 +730,7 @@ jobs:
               else { while (*p && *p != ' ' && *p != '\t') p++; }
               while (*p == ' ' || *p == '\t') p++;
               char command[32768];
-              snprintf(command, sizeof(command), "\"S:\\epoc32\\tools\\make.exe\" %s", p);
+              snprintf(command, sizeof(command), "\"S:\\epoc32\\tools\\make.exe.npsx-original\" %s", p);
               STARTUPINFOA si; PROCESS_INFORMATION pi;
               ZeroMemory(&si, sizeof(si)); ZeroMemory(&pi, sizeof(pi)); si.cb = sizeof(si);
               if (!CreateProcessA(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
