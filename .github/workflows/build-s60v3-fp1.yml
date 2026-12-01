@@ -679,10 +679,8 @@ jobs:
             # Pasang interceptor tepat di executable tersebut, lalu jalankan backup aslinya.
             COMMON_MAKE="$SDK_PARENT/epoc32/tools/make.exe"
             REAL_MAKE="$SDK_PARENT/epoc32/tools/make.exe.npsx-original"
-            if [ -z "$COMMON_MAKE" ] || [ ! -f "$REAL_MAKE" ]; then
-              echo "::error::CommonFileTools make.exe atau GNU Make SDK tidak ditemukan."
-              echo "CommonFileTools: \${COMMON_MAKE:-tidak ditemukan}"
-              echo "GNU Make SDK: $REAL_MAKE"
+            if [ ! -f "$COMMON_MAKE" ]; then
+              echo "::error::GNU Make SDK tidak ditemukan: $COMMON_MAKE"
               BUILD_STATUS=2
             else
               cat > "$SDK_PARENT/ngba_make_wrapper.c" << 'C_EOF'
