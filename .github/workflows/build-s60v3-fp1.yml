@@ -724,6 +724,34 @@ jobs:
                       fprintf(stderr, "N-PSX wrapper: INCDIR GCCE dinormalisasi\\n");
                       continue;
                   }
+                  /* abld regenerates NPSX.GCCE during every build, so repair the
+                     split GCCE include command here, immediately before GNU Make parses it. */
+                  size_t command_len = strlen(line);
+                  while (command_len && (line[command_len - 1] == '\r' ||
+                         line[command_len - 1] == '\n')) command_len--;
+                  if (strstr(p, "checksource.pl") && command_len >= 8 &&
+                      strncmp(line + command_len - 8, "libgcc.a", 8) == 0) {
+                      long next_pos = ftell(in);
+                      char next_line[16384];
+                      if (fgets(next_line, sizeof(next_line), in)) {
+                          char *q = next_line;
+                          while (*q == ' ' || *q == '\t') q++;
+                          if ((unsigned char)*q == 92 &&
+                              strstr(q, "arm-none-symbianelf") &&
+                              strstr(q, "include")) {
+                              line[command_len] = 0;
+                              if (strlen(line) + strlen(q) + 3 >= sizeof(line)) {
+                                  fprintf(stderr, "N-PSX wrapper: perintah include terlalu panjang\\n");
+                                  fclose(in); fclose(out); DeleteFileA(temp); ExitProcess(2);
+                              }
+                              strcat(line, q);
+                              if (!strchr(line, '\n')) strcat(line, "\r\n");
+                              fprintf(stderr, "N-PSX wrapper: baris include GCCE yang terbelah digabung\\n");
+                          } else {
+                              fseek(in, next_pos, SEEK_SET);
+                          }
+                      }
+                  }
                   /* GCCE installer emits an orphan "\\.." fragment on its own
                      line after CC_INSTALL_PATH. GNU Make treats it as invalid syntax. */
                   size_t fragment_len = strlen(p);
