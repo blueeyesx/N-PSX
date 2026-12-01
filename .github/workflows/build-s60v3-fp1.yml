@@ -616,7 +616,7 @@ jobs:
                   return source, len(edits)
               s, n_collections = patch_defined_collections(s)
               p.write_text(s, encoding="latin-1")
-              print(f"FINAL PATCH {p}: hash={n_hash}, array={n_array}")
+              print(f"FINAL PATCH {p}: collection_checks={n_collections}")
               if re.search(r'defined\s*\(\s*[%@]', s):
                   raise SystemExit(f"Masih ada sintaks Perl lama di {p}")
           PYEOF
