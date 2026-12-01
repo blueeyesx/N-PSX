@@ -659,7 +659,7 @@ jobs:
           set -e
 
           echo "=== DIAGNOSTIK MAKEFILE GCCE ==="
-          GENERATED_MAKEFILE=$(find "$SDK_PARENT/epoc32/build" -type f -iname "NPSX.GCCE" | head -n 1 || true)
+          GENERATED_MAKEFILE=$(find "$SDK_PARENT" -type f -iname "NPSX.GCCE" | head -n 1 || true)
           if [ -n "$GENERATED_MAKEFILE" ]; then
             echo "Makefile ditemukan: $GENERATED_MAKEFILE"
             echo "--- Baris 78-92 ---"
@@ -668,7 +668,10 @@ jobs:
             sed -n '85p' "$GENERATED_MAKEFILE" | od -An -tx1c
           else
             echo "::error::NPSX.GCCE tidak ditemukan di epoc32/build."
-            find "$SDK_PARENT/epoc32/build" -maxdepth 7 -type f | head -n 100
+            echo "Mencari makefile di seluruh SDK:"
+            find "$SDK_PARENT" -type f -iname "NPSX.GCCE" | head -n 100
+            echo "Direktori BUILD kandidat:"
+            find "$SDK_PARENT" -type d -iname "build" | head -n 50
           fi
 
           if [ "$BUILD_STATUS" -ne 0 ]; then
