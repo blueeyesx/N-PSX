@@ -457,7 +457,7 @@ jobs:
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
-      - name: Build MIF Icon from SVG
+      - name: Build MIF Icon from SVG (BMP path to avoid Wine SVG encoder crash)
         run: |
           set -euo pipefail
           Xvfb :99 -screen 0 1024x768x16 >/dev/null 2>&1 &
@@ -465,46 +465,36 @@ jobs:
 
           PROJ_ICON_DIR="$SDK_PARENT/project/icon"
           if [ -f "$PROJ_ICON_DIR/NPSX.svg" ]; then
+            # The SDK SVGTBINENCODE.exe crashes under Wine. Rasterize outside Wine,
+            # then let MifConv consume a plain 32-bit BMP instead of SVG.
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends librsvg2-bin python3-pil
+            rsvg-convert -w 64 -h 64 -o "$PROJ_ICON_DIR/NPSX.png" "$PROJ_ICON_DIR/NPSX.svg"
+            python3 - "$PROJ_ICON_DIR/NPSX.png" "$PROJ_ICON_DIR/NPSX.bmp" << 'PYEOF'
+          import sys
+          from PIL import Image
+          Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2])
+          PYEOF
+
             cat > "$SDK_PARENT/step_mif.bat" << EOF
           @echo off
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};%PATH%
           S:
           cd \project\icon
-          mifconv.exe NPSX.mif /c32 NPSX.svg
+          mifconv.exe NPSX.mif /c32 NPSX.bmp
           EOF
             sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_mif.bat"
             sed -i 's/$/\r/' "$SDK_PARENT/step_mif.bat"
 
-            wine cmd /c "S:\\step_mif.bat" || true
-
-            if [ ! -s "$PROJ_ICON_DIR/NPSX.mif" ]; then
-              echo "Membuat NPSX.mif (format S60v3 SVG MIF v2) via Python..."
-              python3 - "$PROJ_ICON_DIR/NPSX.svg" "$PROJ_ICON_DIR/NPSX.mif" << 'PYEOF'
-          import sys, struct
-
-          svg_path, mif_path = sys.argv[1], sys.argv[2]
-          with open(svg_path, "rb") as f:
-              svg_data = f.read()
-
-          file_header = struct.pack("<iiii", 0x34232342, 2, 16, 2)
-          icon_header_size = 32
-          icon_total_len = icon_header_size + len(svg_data)
-          icon_offset = 16 + (2 * 8)
-          offset_array = struct.pack("<iiii", icon_offset, icon_total_len, 0, 0)
-          icon_header = struct.pack(
-              "<iiiiiiii",
-              0x34232343, 1, icon_header_size, len(svg_data), 1, 12, 0, 0
-          )
-
-          with open(mif_path, "wb") as out:
-              out.write(file_header)
-              out.write(offset_array)
-              out.write(icon_header)
-              out.write(svg_data)
-          PYEOF
-            fi
+            # Bound execution time: a broken Wine child must not hang the runner.
+            timeout --signal=TERM --kill-after=10s 120s wine cmd /c "S:\\step_mif.bat"
+            test -s "$PROJ_ICON_DIR/NPSX.mif"
+            file "$PROJ_ICON_DIR/NPSX.mif"
             ls -lh "$PROJ_ICON_DIR/NPSX.mif"
+          else
+            echo "::error::icon/NPSX.svg tidak ditemukan."
+            exit 1
           fi
 
       - name: Compile S60v3.1 FP1 Binary (GCCE UREL)
