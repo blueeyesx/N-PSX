@@ -692,7 +692,7 @@ jobs:
               char target[MAX_PATH * 2], temp[MAX_PATH * 2];
               DWORD n = GetEnvironmentVariableA("EPOCROOT", epocroot, sizeof(epocroot));
               if (n == 0 || n >= sizeof(epocroot)) strcpy(epocroot, "\\symbian-root\\");
-              snprintf(target, sizeof(target), "S:%sBUILD\\project\\group\\NPSX\\GCCE\\NPSX.GCCE", epocroot);
+              snprintf(target, sizeof(target), "S:%sEPOC32\\BUILD\\project\\group\\NPSX\\GCCE\\NPSX.GCCE", epocroot);
               snprintf(temp, sizeof(temp), "%s.ngba.tmp", target);
               FILE *in = fopen(target, "rb");
               if (!in) { fprintf(stderr, "N-PSX wrapper: makefile belum ada: %s\n", target); return; }
