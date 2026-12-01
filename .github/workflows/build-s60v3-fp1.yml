@@ -783,6 +783,16 @@ jobs:
               '',
               text
           )
+          # Buang suffix rusak "libgcc.a\include" yang terbelah oleh makmake.pl.
+          # Direktori include yang diperlukan sudah dinyatakan oleh MMP/SDK.
+          fixed, n_incdir = re.subn(
+              r'(?m)^INCDIR[ \t]*=.*(?:\r?\n[ \t]*\\include")?',
+              r'INCDIR = $(INCLUDE_OPTION) \project\inc $(INCLUDE_OPTION) \symbian-root\EPOC32\include $(INCLUDE_OPTION) \symbian-root\EPOC32\include\libc $(INCLUDE_OPTION) \symbian-root\epoc32\include\variant',
+              fixed
+          )
+          print(f"INCDIR normalized={n_incdir}")
+          if n_incdir != 1:
+              raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
           p.write_bytes(fixed.encode("latin-1"))
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
