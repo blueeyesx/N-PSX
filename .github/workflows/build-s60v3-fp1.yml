@@ -687,61 +687,61 @@ jobs:
               BUILD_STATUS=2
             else
               cat > "$SDK_PARENT/ngba_make_wrapper.c" << 'C_EOF'
-#include <windows.h>
-#include <stdio.h>
-#include <string.h>
-static void patch_makefile(void) {
-    char epocroot[MAX_PATH] = "\\symbian-root\\";
-    char target[MAX_PATH * 2], temp[MAX_PATH * 2];
-    DWORD n = GetEnvironmentVariableA("EPOCROOT", epocroot, sizeof(epocroot));
-    if (n == 0 || n >= sizeof(epocroot)) strcpy(epocroot, "\\symbian-root\\");
-    snprintf(target, sizeof(target), "S:%sBUILD\\project\\group\\NPSX\\GCCE\\NPSX.GCCE", epocroot);
-    snprintf(temp, sizeof(temp), "%s.ngba.tmp", target);
-    FILE *in = fopen(target, "rb");
-    if (!in) { fprintf(stderr, "N-PSX wrapper: makefile belum ada: %s\n", target); return; }
-    FILE *out = fopen(temp, "wb");
-    if (!out) { fclose(in); fprintf(stderr, "N-PSX wrapper: gagal membuat file sementara\n"); ExitProcess(2); }
-    char line[16384];
-    const char *vars[] = {"CC_INSTALL_PATH", "GCC_LIB_PATH", "STATIC_LIBS"};
-    while (fgets(line, sizeof(line), in)) {
-        char *p = line;
-        while (*p == ' ' || *p == '\t') p++;
-        int assignment = 0;
-        for (int i = 0; i < 3; i++) {
-            size_t len = strlen(vars[i]);
-            if (strncmp(p, vars[i], len) == 0) {
-                char *q = p + len;
-                while (*q == ' ' || *q == '\t') q++;
-                if (*q == '=') assignment = 1;
-            }
-        }
-        fputs(assignment ? p : line, out);
-    }
-    fclose(in); fclose(out);
-    if (!MoveFileExA(temp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
-        fprintf(stderr, "N-PSX wrapper: gagal mengganti makefile (%lu)\n", GetLastError());
-        DeleteFileA(temp); ExitProcess(2);
-    }
-    fprintf(stderr, "N-PSX wrapper: assignment makefile sudah diperbaiki\n");
-}
-int main(void) {
-    patch_makefile();
-    const char *p = GetCommandLineA();
-    if (*p == '"') { p++; while (*p && *p != '"') p++; if (*p == '"') p++; }
-    else { while (*p && *p != ' ' && *p != '\t') p++; }
-    while (*p == ' ' || *p == '\t') p++;
-    char command[32768];
-    snprintf(command, sizeof(command), "\"S:\\epoc32\\tools\\make.exe\" %s", p);
-    STARTUPINFOA si; PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof(si)); ZeroMemory(&pi, sizeof(pi)); si.cb = sizeof(si);
-    if (!CreateProcessA(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
-        fprintf(stderr, "N-PSX wrapper: GNU Make gagal dijalankan (%lu)\n", GetLastError()); return 2;
-    }
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    return (int)code;
-}
+          #include <windows.h>
+          #include <stdio.h>
+          #include <string.h>
+          static void patch_makefile(void) {
+              char epocroot[MAX_PATH] = "\\symbian-root\\";
+              char target[MAX_PATH * 2], temp[MAX_PATH * 2];
+              DWORD n = GetEnvironmentVariableA("EPOCROOT", epocroot, sizeof(epocroot));
+              if (n == 0 || n >= sizeof(epocroot)) strcpy(epocroot, "\\symbian-root\\");
+              snprintf(target, sizeof(target), "S:%sBUILD\\project\\group\\NPSX\\GCCE\\NPSX.GCCE", epocroot);
+              snprintf(temp, sizeof(temp), "%s.ngba.tmp", target);
+              FILE *in = fopen(target, "rb");
+              if (!in) { fprintf(stderr, "N-PSX wrapper: makefile belum ada: %s\n", target); return; }
+              FILE *out = fopen(temp, "wb");
+              if (!out) { fclose(in); fprintf(stderr, "N-PSX wrapper: gagal membuat file sementara\n"); ExitProcess(2); }
+              char line[16384];
+              const char *vars[] = {"CC_INSTALL_PATH", "GCC_LIB_PATH", "STATIC_LIBS"};
+              while (fgets(line, sizeof(line), in)) {
+                  char *p = line;
+                  while (*p == ' ' || *p == '\t') p++;
+                  int assignment = 0;
+                  for (int i = 0; i < 3; i++) {
+                      size_t len = strlen(vars[i]);
+                      if (strncmp(p, vars[i], len) == 0) {
+                          char *q = p + len;
+                          while (*q == ' ' || *q == '\t') q++;
+                          if (*q == '=') assignment = 1;
+                      }
+                  }
+                  fputs(assignment ? p : line, out);
+              }
+              fclose(in); fclose(out);
+              if (!MoveFileExA(temp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
+                  fprintf(stderr, "N-PSX wrapper: gagal mengganti makefile (%lu)\n", GetLastError());
+                  DeleteFileA(temp); ExitProcess(2);
+              }
+              fprintf(stderr, "N-PSX wrapper: assignment makefile sudah diperbaiki\n");
+          }
+          int main(void) {
+              patch_makefile();
+              const char *p = GetCommandLineA();
+              if (*p == '"') { p++; while (*p && *p != '"') p++; if (*p == '"') p++; }
+              else { while (*p && *p != ' ' && *p != '\t') p++; }
+              while (*p == ' ' || *p == '\t') p++;
+              char command[32768];
+              snprintf(command, sizeof(command), "\"S:\\epoc32\\tools\\make.exe\" %s", p);
+              STARTUPINFOA si; PROCESS_INFORMATION pi;
+              ZeroMemory(&si, sizeof(si)); ZeroMemory(&pi, sizeof(pi)); si.cb = sizeof(si);
+              if (!CreateProcessA(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+                  fprintf(stderr, "N-PSX wrapper: GNU Make gagal dijalankan (%lu)\n", GetLastError()); return 2;
+              }
+              WaitForSingleObject(pi.hProcess, INFINITE);
+              DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
+              CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+              return (int)code;
+          }
 C_EOF
               i686-w64-mingw32-gcc -O2 -s "$SDK_PARENT/ngba_make_wrapper.c" -o "$SDK_PARENT/ngba_make_wrapper.exe"
               mv "$COMMON_MAKE" "$COMMON_MAKE.npsx-original"
