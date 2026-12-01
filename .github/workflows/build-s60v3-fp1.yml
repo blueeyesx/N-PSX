@@ -829,10 +829,31 @@ jobs:
                   continue
               normalized.append(line)
               i += 1
-          fixed = "".join(normalized)
-          print(f"INCDIR normalized={n_incdir}")
+          # GCCE 2005-Q1C memecah argumen include internal menjadi dua
+          # baris fisik. Baris kedua kehilangan TAB recipe dan membuat GNU Make
+          # berhenti dengan "missing separator". Satukan pola yang teridentifikasi.
+          merged = []
+          merge_count = 0
+          i = 0
+          while i < len(normalized):
+              line = normalized[i]
+              if (i + 1 < len(normalized)
+                  and '-I "\"libgcc.a' in line
+                  and normalized[i + 1].lstrip().startswith(r"\..\lib\gcc\arm-none-symbianelf\")
+                  and "include" in normalized[i + 1]):
+                  ending = "\r\n" if line.endswith("\r\n") else "\n"
+                  merged.append(line.rstrip("\r\n") + normalized[i + 1].strip() + ending)
+                  merge_count += 1
+                  i += 2
+                  continue
+              merged.append(line)
+              i += 1
+          fixed = "".join(merged)
+          print(f"INCDIR normalized={n_incdir}; GCCE include continuations merged={merge_count}")
           if n_incdir != 1:
               raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
+          if merge_count == 0:
+              raise SystemExit("ERROR: baris include GCCE terpecah tidak ditemukan; hentikan agar tidak mengubah makefile secara spekulatif")
           p.write_bytes(fixed.encode("latin-1"))
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
