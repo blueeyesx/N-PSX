@@ -377,8 +377,25 @@ jobs:
 
           # Pastikan skrip Perl lama di epoc32/tools kompatibel dengan Perl 5.20+
           if [ -d "$SDK_PARENT/epoc32/tools" ]; then
-            find "$SDK_PARENT/epoc32/tools" -maxdepth 2 -type f \( -iname "*.pl" -o -iname "*.pm" \) -exec \
-              sed -i -E 's/\bdefined\s*\(\s*([@%][A-Za-z_][A-Za-z0-9_]*)\s*\)/\1/g; s/\bdefined\s+([@%][A-Za-z_][A-Za-z0-9_]*)/\1/g' {} + 2>/dev/null || true
+            python3 - "$SDK_PARENT/epoc32/tools" << 'PYEOF'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          changed = []
+          for path in root.rglob("*"):
+              if path.is_file() and path.suffix.lower() in (".pl", ".pm"):
+                  try: src = path.read_text(encoding="latin-1")
+                  except OSError: continue
+                  dst = re.sub(r"defined\\s*\\(\\s*%([A-Za-z_]\\w*)\\s*\\)", lambda m: "(keys %" + m.group(1) + ")", src)
+                  dst = re.sub(r"defined\\s*\\(\\s*@([A-Za-z_]\\w*)\\s*\\)", lambda m: "(scalar @" + m.group(1) + ")", dst)
+                  dst = re.sub(r"defined\\s+%([A-Za-z_]\\w*)", lambda m: "(keys %" + m.group(1) + ")", dst)
+                  dst = re.sub(r"defined\\s+@([A-Za-z_]\\w*)", lambda m: "(scalar @" + m.group(1) + ")", dst)
+                  if dst != src: path.write_text(dst, encoding="latin-1"); changed.append(str(path))
+          print("Patched legacy Perl files:", *changed, sep="\\n  ")
+          PYEOF
+            if grep -nE 'defined[[:space:]]*\\([[:space:]]*[%@]' "$SDK_PARENT/epoc32/tools/E32Plat.pm"; then
+              echo "::error::Legacy defined hash/array syntax remains in E32Plat.pm."
+              exit 1
+            fi
           fi
 
           # Uji GCCE secara langsung lewat Wine
@@ -488,7 +505,12 @@ jobs:
           mifconv.exe NPSX.mif /c32 NPSX.bmp
           EOF
           sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_mif.bat"
-          sed -i 's/$/\\r/' "$SDK_PARENT/step_mif.bat"
+          python3 - "$SDK_PARENT/step_mif.bat" << 'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_text().replace("\r", "").replace("\n", "\r\n")
+          p.write_bytes(data.encode())
+          PYEOF
 
           mv "$SVG_FILE" "$SVG_FILE.disabled"
           set +e
@@ -540,7 +562,12 @@ jobs:
           if errorlevel 1 exit /b %errorlevel%
           EOF
           sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_build.bat"
-          sed -i 's/$/\r/' "$SDK_PARENT/step_build.bat"
+          python3 - "$SDK_PARENT/step_build.bat" << 'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_text().replace("\r", "").replace("\n", "\r\n")
+          p.write_bytes(data.encode())
+          PYEOF
 
           wine cmd /c "S:\\step_build.bat"
 
@@ -594,7 +621,12 @@ jobs:
           if errorlevel 1 exit /b %errorlevel%
           EOF
           sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_pkg.bat"
-          sed -i 's/$/\r/' "$SDK_PARENT/step_pkg.bat"
+          python3 - "$SDK_PARENT/step_pkg.bat" << 'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_text().replace("\r", "").replace("\n", "\r\n")
+          p.write_bytes(data.encode())
+          PYEOF
 
           wine cmd /c "S:\\step_pkg.bat"
 
