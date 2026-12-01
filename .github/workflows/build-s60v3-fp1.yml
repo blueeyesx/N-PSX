@@ -858,6 +858,8 @@ jobs:
               raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
           if merge_count == 0:
               raise SystemExit("ERROR: baris include GCCE terpecah tidak ditemukan")
+          # Uji kompatibilitas parser make lama: normalisasi CRLF/CR menjadi LF pada makefile hasil-generate saja.
+          fixed = fixed.replace("\r\n", "\n").replace("\r", "\n")
           p.write_bytes(fixed.encode("latin-1"))
           # Baca ulang file yang benar-benar akan diparsing GNU Make.
           raw_after = p.read_bytes()
