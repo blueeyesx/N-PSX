@@ -853,7 +853,13 @@ jobs:
           if n_incdir != 1:
               raise SystemExit("ERROR: INCDIR GCCE tidak ditemukan tepat satu kali")
           if merge_count == 0:
-              raise SystemExit("ERROR: baris include GCCE terpecah tidak ditemukan; hentikan agar tidak mengubah makefile secara spekulatif")
+              print("DIAGNOSTIK: baris makefile yang memuat libgcc/include:")
+              for j, candidate in enumerate(normalized):
+                  if "libgcc" in candidate.lower() or ("include" in candidate.lower() and j > 0):
+                      for k in range(max(0, j - 1), min(len(normalized), j + 3)):
+                          print(f"MAKEFILE {k + 1}: {normalized[k].rstrip()!r}")
+                      print("---")
+              raise SystemExit("ERROR: pola include GCCE belum cocok; diagnostik dicetak untuk perbaikan berikutnya")
           p.write_bytes(fixed.encode("latin-1"))
           print(f"Makefile patched: {p}; leading indentation removed={count}")
           for n, line in enumerate(fixed.splitlines(), 1):
