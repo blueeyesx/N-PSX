@@ -923,10 +923,19 @@ jobs:
           GENERATED_MAKEFILE=$(find "$SDK_PARENT" -type f -iname "NPSX.GCCE" | head -n 1 || true)
           if [ -n "$GENERATED_MAKEFILE" ]; then
             echo "Makefile ditemukan: $GENERATED_MAKEFILE"
-            echo "--- Baris 100-120 ---"
-            nl -ba "$GENERATED_MAKEFILE" | sed -n '100,120p'
-            echo "--- Byte baris 113 ---"
-            sed -n '113p' "$GENERATED_MAKEFILE" | od -An -tx1c
+            echo "--- Konteks target sekitar baris 3694 ---"
+            nl -ba "$GENERATED_MAKEFILE" | sed -n '3678,3700p'
+            echo "--- Byte mentah baris 3688-3696 ---"
+            python3 - "$GENERATED_MAKEFILE" << 'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          lines = p.read_bytes().splitlines(keepends=True)
+          for n in range(3688, min(3697, len(lines) + 1)):
+              b = lines[n - 1]
+              print(f"{n}: {b!r} HEX={b.hex(' ')}")
+          PYEOF
+            echo "--- Versi GNU Make SDK asli ---"
+            wine "$SDK_PARENT/epoc32/tools/make.exe.npsx-original" --version 2>&1 | head -n 12 || true
           else
             echo "::error::NPSX.GCCE tidak ditemukan di epoc32/build."
             echo "Mencari makefile di seluruh SDK:"
