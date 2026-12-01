@@ -305,6 +305,23 @@ jobs:
           mkdir -p "$SDK_PARENT/project"
           cp -a "$GITHUB_WORKSPACE"/. "$SDK_PARENT/project/"
 
+          # GCCE 2005/Wine can lowercase source paths when translating them
+          # for its POSIX-side assembler/compiler helpers. Linux is case-sensitive,
+          # unlike the original Windows SDK filesystem. Add lowercase aliases
+          # inside the temporary build copy only; repository source stays unchanged.
+          if [ -d "$SDK_PARENT/project/src" ]; then
+            while IFS= read -r -d '' source_file; do
+              source_dir=$(dirname "$source_file")
+              source_name=$(basename "$source_file")
+              lower_name=$(printf '%s' "$source_name" | tr '[:upper:]' '[:lower:]')
+              if [ "$source_name" != "$lower_name" ] &&
+                 [ ! -e "$source_dir/$lower_name" ]; then
+                ln -s "$source_name" "$source_dir/$lower_name"
+                echo "GCCE case alias: $source_dir/$lower_name -> $source_name"
+              fi
+            done < <(find "$SDK_PARENT/project/src" -maxdepth 1 -type f -print0)
+          fi
+
           INC_DIR="$SDK_PARENT/epoc32/include"
           if [ -d "$INC_DIR" ]; then
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
