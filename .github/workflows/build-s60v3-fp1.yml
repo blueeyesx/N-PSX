@@ -839,7 +839,7 @@ jobs:
               line = normalized[i]
               if (i + 1 < len(normalized)
                   and '-I "\"libgcc.a' in line
-                  and normalized[i + 1].lstrip().startswith(r"\..\lib\gcc\arm-none-symbianelf\")
+                  and normalized[i + 1].lstrip().startswith(r"\..\lib\gcc\arm-none-symbianelf")
                   and "include" in normalized[i + 1]):
                   ending = "\r\n" if line.endswith("\r\n") else "\n"
                   merged.append(line.rstrip("\r\n") + normalized[i + 1].strip() + ending)
