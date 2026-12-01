@@ -392,18 +392,35 @@ jobs:
                   if dst != src: path.write_text(dst, encoding="latin-1"); changed.append(str(path))
           print("Patched legacy Perl files:", *changed, sep="\n  ")
           PYEOF
-            # Patch the exact E32Plat.pm loaded by bldmake.pl.
-            E32PLAT=$(find "$SDK_PARENT/epoc32" -type f -iname "E32Plat.pm" | head -n 1 || true)
-            if [ -z "$E32PLAT" ]; then
-              echo "::error::E32Plat.pm tidak ditemukan di SDK."
+            # Patch every E32Plat.pm copy; bldmake loads the copy under epoc32/tools.
+            while IFS= read -r E32PLAT; do
+              [ -f "$E32PLAT" ] || continue
+              echo "Memperbaiki Perl module: $E32PLAT"
+              python3 - "$E32PLAT" << 'PYEOF'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text(encoding="latin-1")
+s2 = re.sub(r"defined\s*\(\s*%([A-Za-z_]\w*)\s*\)", lambda m: "scalar(keys %" + m.group(1) + ")", s)
+s2 = re.sub(r"defined\s*\(\s*@([A-Za-z_]\w*)\s*\)", lambda m: "scalar(@" + m.group(1) + ")", s2)
+if s2 != s:
+    p.write_text(s2, encoding="latin-1")
+print("E32Plat replacements:", s.count("defined(%hash)") - s2.count("defined(%hash)"))
+for n, line in enumerate(s2.splitlines(), 1):
+    if 289 <= n <= 291:
+        print(f"{n}: {line}")
+PYEOF
+            done < <(find "$SDK_PARENT/epoc32" -iname "E32Plat.pm" -print)
+            E32PLAT="$SDK_PARENT/epoc32/tools/E32Plat.pm"
+            if [ ! -f "$E32PLAT" ]; then
+              echo "::error::E32Plat.pm yang digunakan bldmake tidak ditemukan: $E32PLAT"
+              find "$SDK_PARENT/epoc32" -iname "E32Plat.pm" -print
               exit 1
             fi
-            perl -pi -e 's/defined\s*\(\s*%(\w+)\s*\)/(keys %$1)/g; s/defined\s*\(\s*@(\w+)\s*\)/(scalar @$1)/g' "$E32PLAT"
             if grep -nE 'defined[[:space:]]*\([[:space:]]*[%@]' "$E32PLAT"; then
-              echo "::error::Legacy defined hash/array syntax remains in E32Plat.pm."
+              echo "::error::Sintaks defined hash/array masih ada pada modul E32Plat.pm yang digunakan bldmake."
               exit 1
             fi
-            echo "E32Plat.pm compatibility check passed: $E32PLAT"
+            echo "E32Plat.pm yang dipakai bldmake sudah kompatibel."
           fi
 
           # Uji GCCE secara langsung lewat Wine
