@@ -516,7 +516,7 @@ jobs:
           cat > "$SDK_PARENT/step_mif.bat" << EOF
           @echo off
           set "EPOCROOT=\\symbian-root\\"
-          set PATH=\${WIN_SDK_PATH};%PATH%
+          set PATH=${WIN_SDK_PATH};%PATH%
           S:
           cd \\project\\icon
           mifconv.exe NPSX.mif /c32 NPSX.bmp
@@ -660,7 +660,7 @@ jobs:
             cat > "$SDK_PARENT/step_makefile.bat" << EOF
           @echo off
           set "EPOCROOT=\symbian-root\"
-          set PATH=\${WIN_SDK_PATH};C:\windows\system32;C:\windows
+          set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           set PERL5LIB=S:\perllib
           S:
           cd \project\group
@@ -714,7 +714,7 @@ jobs:
             cat > "$SDK_PARENT/step_compile.bat" << EOF
           @echo off
           set "EPOCROOT=\symbian-root\"
-          set PATH=\${WIN_SDK_PATH};C:\windows\system32;C:\windows
+          set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
           set PERL5LIB=S:\perllib
           S:
           cd \project\group
