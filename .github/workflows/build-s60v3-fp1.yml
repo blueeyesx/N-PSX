@@ -703,6 +703,27 @@ jobs:
               while (fgets(line, sizeof(line), in)) {
                   char *p = line;
                   while (*p == ' ' || *p == '\t') p++;
+                  /* makmake.pl corrupts GCCE INCDIR across two physical lines.
+                     Replace it before GNU Make parses the generated file. */
+                  if (strncmp(p, "INCDIR", 6) == 0 &&
+                      (p[6] == ' ' || p[6] == '\t') && strchr(p, '=')) {
+                      static const char incdir[] =
+                          "INCDIR = $(INCLUDE_OPTION) $(EPOCROOT)epoc32/include "
+                          "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/libc "
+                          "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/variant "
+                          "$(INCLUDE_OPTION) $(EPOCROOT)epoc32/include/gcce\r\n";
+                      fputs(incdir, out);
+                      long next_pos = ftell(in);
+                      char next_line[16384];
+                      if (fgets(next_line, sizeof(next_line), in)) {
+                          char *q = next_line;
+                          while (*q == ' ' || *q == '\t') q++;
+                          if (!(*q == '\\' && strstr(q, "include")))
+                              fseek(in, next_pos, SEEK_SET);
+                      }
+                      fprintf(stderr, "N-PSX wrapper: INCDIR GCCE dinormalisasi\\n");
+                      continue;
+                  }
                   /* GCCE installer emits an orphan "\\.." fragment on its own
                      line after CC_INSTALL_PATH. GNU Make treats it as invalid syntax. */
                   size_t fragment_len = strlen(p);
