@@ -45,6 +45,7 @@ jobs:
             xvfb \
             file \
             build-essential \
+            gcc-mingw-w64-i686 \
             perl \
             make \
             python3 \
@@ -674,29 +675,79 @@ jobs:
           data = p.read_text().replace("\r", "").replace("\n", "\r\n")
           p.write_bytes(data.encode())
           PYEOF
-            # Intersep pemanggilan GNU Make dari makmake.pl. Wrapper ini
-            # memperbaiki assignment pada NPSX.GCCE tepat sebelum make asli
-            # berjalan, sehingga tidak bergantung pada polling/race condition.
-            MAKE_EXE="$SDK_PARENT/epoc32/tools/make.exe"
-            if [ ! -f "$MAKE_EXE" ]; then
-              echo "::error::SDK make.exe tidak ditemukan: $MAKE_EXE"
+            # makmake.pl memakai CommonFileTools/tools/make.exe, bukan epoc32/tools/make.exe.
+            # Intersep executable yang benar dengan wrapper PE agar file diperbaiki
+            # tepat setelah dibuat dan sebelum GNU Make membacanya.
+            COMMON_MAKE=$(find "$SDK_PARENT" -type f -ipath '*/CommonFileTools/tools/make.exe' | head -n 1 || true)
+            REAL_MAKE="$SDK_PARENT/epoc32/tools/make.exe"
+            if [ -z "$COMMON_MAKE" ] || [ ! -f "$REAL_MAKE" ]; then
+              echo "::error::CommonFileTools make.exe atau GNU Make SDK tidak ditemukan."
+              echo "CommonFileTools: \${COMMON_MAKE:-tidak ditemukan}"
+              echo "GNU Make SDK: $REAL_MAKE"
               BUILD_STATUS=2
             else
-              mv "$MAKE_EXE" "$SDK_PARENT/epoc32/tools/make.real.exe"
-              cat > "$SDK_PARENT/epoc32/tools/make.bat" << 'BAT_EOF'
-          @echo off
-          S:\wperl\perl.exe -i.bak -pe "s/^[ \t]+(?=(CC_INSTALL_PATH|GCC_LIB_PATH|STATIC_LIBS)[ \t]*=)//" "%EPOCROOT%BUILD\project\group\NPSX\GCCE\NPSX.GCCE"
-          if errorlevel 1 exit /b %errorlevel%
-          S:\epoc32\tools\make.real.exe %*
-          exit /b %errorlevel%
-          BAT_EOF
-              python3 - "$SDK_PARENT/epoc32/tools/make.bat" << 'PYEOF'
-          import pathlib, sys
-          p = pathlib.Path(sys.argv[1])
-          data = p.read_text().replace("\r", "").replace("\n", "\r\n")
-          p.write_bytes(data.encode("ascii"))
-          PYEOF
-              echo "GNU Make wrapper installed at $MAKE_EXE"
+              cat > "$SDK_PARENT/ngba_make_wrapper.c" << 'C_EOF'
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+static void patch_makefile(void) {
+    char epocroot[MAX_PATH] = "\\symbian-root\\";
+    char target[MAX_PATH * 2], temp[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableA("EPOCROOT", epocroot, sizeof(epocroot));
+    if (n == 0 || n >= sizeof(epocroot)) strcpy(epocroot, "\\symbian-root\\");
+    snprintf(target, sizeof(target), "S:%sBUILD\\project\\group\\NPSX\\GCCE\\NPSX.GCCE", epocroot);
+    snprintf(temp, sizeof(temp), "%s.ngba.tmp", target);
+    FILE *in = fopen(target, "rb");
+    if (!in) { fprintf(stderr, "N-PSX wrapper: makefile belum ada: %s\n", target); return; }
+    FILE *out = fopen(temp, "wb");
+    if (!out) { fclose(in); fprintf(stderr, "N-PSX wrapper: gagal membuat file sementara\n"); ExitProcess(2); }
+    char line[16384];
+    const char *vars[] = {"CC_INSTALL_PATH", "GCC_LIB_PATH", "STATIC_LIBS"};
+    while (fgets(line, sizeof(line), in)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        int assignment = 0;
+        for (int i = 0; i < 3; i++) {
+            size_t len = strlen(vars[i]);
+            if (strncmp(p, vars[i], len) == 0) {
+                char *q = p + len;
+                while (*q == ' ' || *q == '\t') q++;
+                if (*q == '=') assignment = 1;
+            }
+        }
+        fputs(assignment ? p : line, out);
+    }
+    fclose(in); fclose(out);
+    if (!MoveFileExA(temp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
+        fprintf(stderr, "N-PSX wrapper: gagal mengganti makefile (%lu)\n", GetLastError());
+        DeleteFileA(temp); ExitProcess(2);
+    }
+    fprintf(stderr, "N-PSX wrapper: assignment makefile sudah diperbaiki\n");
+}
+int main(void) {
+    patch_makefile();
+    const char *p = GetCommandLineA();
+    if (*p == '"') { p++; while (*p && *p != '"') p++; if (*p == '"') p++; }
+    else { while (*p && *p != ' ' && *p != '\t') p++; }
+    while (*p == ' ' || *p == '\t') p++;
+    char command[32768];
+    snprintf(command, sizeof(command), "\"S:\\epoc32\\tools\\make.exe\" %s", p);
+    STARTUPINFOA si; PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si)); ZeroMemory(&pi, sizeof(pi)); si.cb = sizeof(si);
+    if (!CreateProcessA(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        fprintf(stderr, "N-PSX wrapper: GNU Make gagal dijalankan (%lu)\n", GetLastError()); return 2;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return (int)code;
+}
+C_EOF
+              i686-w64-mingw32-gcc -O2 -s "$SDK_PARENT/ngba_make_wrapper.c" -o "$SDK_PARENT/ngba_make_wrapper.exe"
+              mv "$COMMON_MAKE" "$COMMON_MAKE.npsx-original"
+              cp "$SDK_PARENT/ngba_make_wrapper.exe" "$COMMON_MAKE"
+              echo "GNU Make interceptor terpasang: $COMMON_MAKE"
+              echo "GNU Make asli: $REAL_MAKE"
               set +e
               wine cmd /c "S:\\step_makefile.bat"
               BUILD_STATUS=$?
