@@ -322,6 +322,24 @@ jobs:
             done < <(find "$SDK_PARENT/project/src" -maxdepth 1 -type f -print0)
           fi
 
+          # GCCE's POSIX-side helper resolves S:\project as /project.
+          # The runner's Linux root does not contain that path by default.
+          # Expose the temporary project copy at the exact path requested by
+          # the compiler, then verify the lower-case source alias is reachable.
+          if [ -e /project ] || [ -L /project ]; then
+            echo "::error::Path /project sudah ada; tidak akan menimpa path runner."
+            ls -ld /project
+            exit 1
+          fi
+          sudo ln -s "$SDK_PARENT/project" /project
+          echo "GCCE POSIX project mapping: $(readlink -f /project)"
+          if [ ! -f /project/src/main.cpp ]; then
+            echo "::error::GCCE source path belum dapat diakses: /project/src/main.cpp"
+            ls -la /project/src | head -n 40
+            exit 1
+          fi
+          echo "GCCE source path OK: /project/src/main.cpp"
+
           INC_DIR="$SDK_PARENT/epoc32/include"
           if [ -d "$INC_DIR" ]; then
             [ -f "$INC_DIR/mdaaudiooutputstream.h" ] && [ ! -e "$INC_DIR/MdaAudioOutputStream.h" ] && ln -s mdaaudiooutputstream.h "$INC_DIR/MdaAudioOutputStream.h"
