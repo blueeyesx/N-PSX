@@ -574,6 +574,8 @@ jobs:
               s = p.read_text(encoding="latin-1")
               s, n_hash = re.subn(r'defined\s*\(\s*%([A-Za-z_]\w*)\s*\)', r'scalar(keys %\1)', s)
               s, n_array = re.subn(r'defined\s*\(\s*@([A-Za-z_]\w*)\s*\)', r'scalar(@\1)', s)
+              # SDK 9.2 juga memakai bentuk lama tanpa tanda kurung dan hash-reference.
+              s = s.replace('defined %{$Plat{$BSF}}', 'scalar(keys %{$Plat{$BSF}})')
               p.write_text(s, encoding="latin-1")
               print(f"FINAL PATCH {p}: hash={n_hash}, array={n_array}")
               if re.search(r'defined\s*\(\s*[%@]', s):
