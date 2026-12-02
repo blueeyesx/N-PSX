@@ -412,6 +412,13 @@ jobs:
           fi
           echo "GCCE POSIX header path OK: /symbian-root/EPOC32/INCLUDE/GCCE/GCCE.h"
 
+          echo "=== Inventaris assembler dan helper GCCE ==="
+          find "$SDK_DIR" "$WINEPREFIX/drive_c" -type f \\
+            \( -iname "as.exe" -o -iname "*symbianelf*as*.exe" -o -iname "cc1plus.exe" -o -iname "collect2.exe" \) \\
+            -printf "%p | %s bytes\\n" 2>/dev/null | sort -u | head -n 120
+          echo "=== Kandidat assembler pada direktori toolchain ==="
+          find "$SDK_DIR" "$WINEPREFIX/drive_c" -type f -iname "as.exe" -exec file {} \\; 2>/dev/null | head -n 80
+
           # Uji setiap kandidat perl.exe di SDK secara langsung lewat Wine
           WORKING_PERL=""
           while IFS= read -r cand; do
