@@ -488,20 +488,23 @@ jobs:
           ln -s "$PERL_MODULE_DIR" "$SDK_PARENT/perllib"
           echo "Direktori modul Perl: $PERL_MODULE_DIR"
 
-          # CommonFileTools XML::DOM memerlukan XML::Parser. Strawberry Perl
-          # portable tidak selalu menyertakan modul XS ini, jadi pasang ke
-          # instalasi Perl Windows yang benar-benar dipakai toolchain melalui CPAN.
-          export PERL_MM_USE_DEFAULT=1
+          # Strawberry Perl ships XML::Parser as an XS module, but Wine may not
+          # find its Expat runtime DLL. Put the matching DLL beside Expat.xs.dll,
+          # where the Windows loader can resolve the dependency reliably.
           echo "Memeriksa modul XML::Parser pada Perl yang dipakai SDK..."
-          if ! wine "$WORKING_PERL" -MXML::Parser -e 'print "XML_PARSER_OK\\n"' 2>&1; then
-            echo "XML::Parser belum tersedia; memasangnya melalui CPAN..."
-            if ! timeout --signal=TERM --kill-after=15s 300s wine "$WORKING_PERL" -MCPAN -e 'CPAN::Shell->install("XML::Parser")'; then
-              echo "::error::Gagal memasang XML::Parser melalui CPAN."
-              exit 1
+          EXPAT_XS_DLL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "Expat.xs.dll" | head -n 1 || true)
+          EXPAT_DLL=$(find "$SDK_DIR/strawberry-perl" -type f -iname "libexpat*.dll" | head -n 1 || true)
+          if [ -n "$EXPAT_XS_DLL" ] && [ -n "$EXPAT_DLL" ]; then
+            EXPAT_TARGET_DIR=$(dirname "$EXPAT_XS_DLL")
+            if [ "$(dirname "$EXPAT_DLL")" != "$EXPAT_TARGET_DIR" ]; then
+              cp -f "$EXPAT_DLL" "$EXPAT_TARGET_DIR/"
             fi
+            echo "Expat runtime disiapkan: $(basename "$EXPAT_DLL") -> $EXPAT_TARGET_DIR"
           fi
           if ! wine "$WORKING_PERL" -MXML::Parser -e 'print "XML_PARSER_OK\\n"' 2>&1 | grep -q "XML_PARSER_OK"; then
-            echo "::error::XML::Parser masih tidak dapat dimuat oleh Perl SDK."
+            echo "::error::XML::Parser masih tidak dapat dimuat. Expat XS/DLL tidak lengkap."
+            echo "Expat DLL ditemukan:"
+            find "$SDK_DIR/strawberry-perl" -type f -iname "libexpat*.dll" -o -iname "Expat.xs.dll" | head -n 40
             exit 1
           fi
           echo "XML::Parser siap digunakan oleh toolchain Symbian."
