@@ -1089,8 +1089,11 @@ jobs:
           set COMPILER_PATH=S:\\gcce-internals;S:\\CommonFileTools\\tools
           S:
           cd \\project\\group
-          echo === Menjalankan abld build gcce urel ===
-          call .\abld.bat build gcce urel
+          echo === Diagnostik lingkungan GCCE ===
+          echo EPOCROOT=%EPOCROOT%
+          echo COMPILER_PATH=%COMPILER_PATH%
+          echo === Menjalankan abld build gcce urel dengan VERBOSE=1 ===
+          call .\abld.bat build gcce urel VERBOSE=1
           if errorlevel 1 exit /b %errorlevel%
           EOF
             sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_compile.bat"
