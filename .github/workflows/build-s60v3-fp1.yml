@@ -755,6 +755,17 @@ jobs:
               while (fgets(line, sizeof(line), in)) {
                   char *p = line;
                   while (*p == ' ' || *p == '\t') p++;
+                  /* abld can regenerate NPSX.GCCE after the initial Python patch.
+                     Normalize this target every time the make interceptor sees it. */
+                  if (strncmp(p, "CHECKSOURCEUREL", 15) == 0) {
+                      char *q = p + 15;
+                      while (*q == ' ' || *q == '\t') q++;
+                      if (*q == ':' && (q[1] == '\r' || q[1] == '\n' || q[1] == 0)) {
+                          fputs("CHECKSOURCEUREL:\r\n", out);
+                          fprintf(stderr, "N-PSX wrapper: target CHECKSOURCEUREL dinormalisasi\n");
+                          continue;
+                      }
+                  }
                   /* makmake.pl corrupts GCCE INCDIR across two physical lines.
                      Replace it before GNU Make parses the generated file. */
                   if (strncmp(p, "INCDIR", 6) == 0 &&
