@@ -1092,6 +1092,9 @@ jobs:
           set PATH=${WIN_SDK_PATH};S:\\gcce-internals;C:\windows\system32;C:\windows
           set PERL5LIB=S:\\perllib;S:\\strawberry-perl\\perl\\site\\lib;S:\\strawberry-perl\\perl\\vendor\\lib;S:\\strawberry-perl\\perl\\lib
           set COMPILER_PATH=S:\\wgcce;S:\\gcce-internals;S:\\CommonFileTools\\tools
+          rem Paksa GCCE memakai assembler GNU ARM resmi dari CodeSourcery, bukan as.exe stub CommonFileTools.
+          if exist "S:\\CSL Arm Toolchain\\arm-none-symbianelf\\bin\\as.exe" copy /Y "S:\\CSL Arm Toolchain\\arm-none-symbianelf\\bin\\as.exe" "S:\\wgcce\\as.exe"
+          if not exist "S:\\wgcce\\as.exe" echo ERROR: assembler GNU ARM resmi tidak ditemukan
           S:
           cd \\project\\group
           echo === Diagnostik lingkungan GCCE ===
