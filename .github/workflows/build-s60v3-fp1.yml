@@ -488,6 +488,24 @@ jobs:
           ln -s "$PERL_MODULE_DIR" "$SDK_PARENT/perllib"
           echo "Direktori modul Perl: $PERL_MODULE_DIR"
 
+          # CommonFileTools XML::DOM memerlukan XML::Parser. Strawberry Perl
+          # portable tidak selalu menyertakan modul XS ini, jadi pasang ke
+          # instalasi Perl Windows yang benar-benar dipakai toolchain melalui CPAN.
+          export PERL_MM_USE_DEFAULT=1
+          echo "Memeriksa modul XML::Parser pada Perl yang dipakai SDK..."
+          if ! wine "$WORKING_PERL" -MXML::Parser -e 'print "XML_PARSER_OK\\n"' 2>&1; then
+            echo "XML::Parser belum tersedia; memasangnya melalui CPAN..."
+            if ! timeout --signal=TERM --kill-after=15s 300s wine "$WORKING_PERL" -MCPAN -e 'CPAN::Shell->install("XML::Parser")'; then
+              echo "::error::Gagal memasang XML::Parser melalui CPAN."
+              exit 1
+            fi
+          fi
+          if ! wine "$WORKING_PERL" -MXML::Parser -e 'print "XML_PARSER_OK\\n"' 2>&1 | grep -q "XML_PARSER_OK"; then
+            echo "::error::XML::Parser masih tidak dapat dimuat oleh Perl SDK."
+            exit 1
+          fi
+          echo "XML::Parser siap digunakan oleh toolchain Symbian."
+
           to_win_s_path() {
             local p="$1"
             local rel="${p#$SDK_PARENT}"
