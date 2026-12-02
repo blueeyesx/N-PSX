@@ -1086,7 +1086,7 @@ jobs:
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};S:\\gcce-internals;C:\windows\system32;C:\windows
           set PERL5LIB=S:\\perllib;S:\\strawberry-perl\\perl\\site\\lib;S:\\strawberry-perl\\perl\\vendor\\lib;S:\\strawberry-perl\\perl\\lib
-          set COMPILER_PATH=S:\\gcce-internals;S:\\CommonFileTools\\tools
+          set COMPILER_PATH=S:\\wgcce;S:\\gcce-internals;S:\\CommonFileTools\\tools
           S:
           cd \\project\\group
           echo === Diagnostik lingkungan GCCE ===
