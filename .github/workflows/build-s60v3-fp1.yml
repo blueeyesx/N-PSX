@@ -1093,7 +1093,8 @@ jobs:
           echo EPOCROOT=%EPOCROOT%
           echo COMPILER_PATH=%COMPILER_PATH%
           echo === Menjalankan abld build gcce urel dengan VERBOSE=1 ===
-          call .\abld.bat build gcce urel VERBOSE=1
+          set MAKEFLAGS=--debug=v
+call .\abld.bat build gcce urel
           if errorlevel 1 exit /b %errorlevel%
           EOF
             sed -i 's/^[[:space:]]*//' "$SDK_PARENT/step_compile.bat"
