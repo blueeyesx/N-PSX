@@ -300,6 +300,28 @@ jobs:
           rm -f "$SDK_PARENT/symbian-root/epoc32"
           ln -s ../epoc32 "$SDK_PARENT/symbian-root/epoc32"
 
+          # GCCE's POSIX-side cc1plus receives absolute paths with the SDK's
+          # Windows-style EPOC32/INCLUDE casing. Expose those exact paths on
+          # Linux, where the extracted SDK directories are lowercase.
+          if [ ! -e "$SDK_PARENT/symbian-root/EPOC32" ]; then
+            ln -s epoc32 "$SDK_PARENT/symbian-root/EPOC32"
+          fi
+          if [ -d "$SDK_PARENT/epoc32/include" ] && [ ! -e "$SDK_PARENT/epoc32/INCLUDE" ]; then
+            ln -s include "$SDK_PARENT/epoc32/INCLUDE"
+          fi
+          if [ -e /symbian-root ] || [ -L /symbian-root ]; then
+            echo "::error::Path /symbian-root sudah ada; tidak akan menimpa path runner."
+            ls -ld /symbian-root
+            exit 1
+          fi
+          sudo ln -s "$SDK_PARENT/symbian-root" /symbian-root
+          echo "GCCE POSIX SDK mapping: $(readlink -f /symbian-root/EPOC32/INCLUDE)"
+          if [ ! -f /symbian-root/EPOC32/INCLUDE/GCCE/GCCE.h ]; then
+            echo "::error::Header GCCE.h tidak dapat diakses melalui path POSIX yang dipakai compiler."
+            ls -la /symbian-root/EPOC32/INCLUDE | head -n 40
+            exit 1
+          fi
+
           # Salin proyek ke $SDK_PARENT/project (S:\project)
           rm -rf "$SDK_PARENT/project"
           mkdir -p "$SDK_PARENT/project"
