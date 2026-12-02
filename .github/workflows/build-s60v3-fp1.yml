@@ -460,6 +460,23 @@ jobs:
           ln -s "$(dirname "$WORKING_PERL")" "$SDK_PARENT/wperl"
           ln -s "$(dirname "$GCC_EXE")" "$SDK_PARENT/wgcce"
 
+          # GCCE's driver must find its private cc1plus compiler helper.
+          # Expose the discovered helper directory through S: so the compiler
+          # can resolve it even though its executable is launched via S:\\wgcce.
+          CC1PLUS_EXE=$(find "$WINEPREFIX/drive_c/CSL Arm Toolchain" "$SDK_DIR" \\
+            -type f \( -iname "cc1plus.exe" -o -iname "cc1plus" \) -print 2>/dev/null | head -n 1 || true)
+          if [ -z "$CC1PLUS_EXE" ]; then
+            echo "::error::GCCE cc1plus tidak ditemukan; memeriksa isi instalasi compiler."
+            find "$WINEPREFIX/drive_c/CSL Arm Toolchain" -maxdepth 8 -type f \\
+              | grep -Ei 'cc1|gcc|g\\+\\+' | head -n 120 || true
+            exit 1
+          fi
+          CC1PLUS_DIR=$(dirname "$CC1PLUS_EXE")
+          rm -rf "$SDK_PARENT/gcce-internals"
+          ln -s "$CC1PLUS_DIR" "$SDK_PARENT/gcce-internals"
+          echo "GCCE C++ frontend: $CC1PLUS_EXE"
+          echo "GCCE_EXEC_PREFIX=S:\\gcce-internals\\"
+
           # Pastikan modul core Perl terlihat oleh tool Symbian yang berjalan melalui Wine.
           FINDBIN_PM=$(find "$SDK_DIR/strawberry-perl" -type f -iname "FindBin.pm" | head -n 1 || true)
           if [ -z "$FINDBIN_PM" ]; then
@@ -962,9 +979,10 @@ jobs:
           @echo off
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
-          set PERL5LIB=S:\perllib
+          set PERL5LIB=S:\\perllib
+          set GCC_EXEC_PREFIX=S:\\gcce-internals\\
           S:
-          cd \project\group
+          cd \\project\\group
           echo === Menjalankan abld build gcce urel ===
           call .\abld.bat build gcce urel
           if errorlevel 1 exit /b %errorlevel%
