@@ -592,7 +592,7 @@ jobs:
             -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "uidcrc.exe" \
           \) -exec dirname {} \; | sort -u)
 
-          WIN_PATHS="S:\\wperl;S:\\strawberry-perl\\c\\bin;S:\\strawberry-perl\\perl\\bin;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS}"
+          WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\gcc\\bin;S:\\epoc32\\tools;S:\\strawberry-perl\\c\\bin;S:\\strawberry-perl\\perl\\bin${EXTRA_WIN_PATHS}"
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
