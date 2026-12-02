@@ -1092,6 +1092,9 @@ jobs:
           echo === Diagnostik lingkungan GCCE ===
           echo EPOCROOT=%EPOCROOT%
           echo COMPILER_PATH=%COMPILER_PATH%
+          echo === Diagnostik resolusi assembler GCCE ===
+          S:\\wgcce\\arm-none-symbianelf-g++.exe -print-prog-name=as
+          S:\\wgcce\\arm-none-symbianelf-g++.exe -print-search-dirs
           echo === Menjalankan abld build gcce urel dengan VERBOSE=1 ===
           set MAKEFLAGS=--debug=v
           call .\abld.bat build gcce urel
