@@ -343,6 +343,20 @@ jobs:
             done < <(find "$SDK_PARENT/project/src" -maxdepth 1 -type f -print0)
           fi
 
+          # Make project headers from inc/ visible to quoted includes in src/.
+          # GCCE's old driver lowercases translated source paths and its USERINCLUDE
+          # argument is not consistently preserved by the legacy makefile on Linux.
+          # This affects only the temporary SDK build copy, never repository sources.
+          if [ -d "$SDK_PARENT/project/inc" ] && [ -d "$SDK_PARENT/project/src" ]; then
+            while IFS= read -r -d '' header_file; do
+              header_name=$(basename "$header_file")
+              if [ ! -e "$SDK_PARENT/project/src/$header_name" ]; then
+                ln -s "../inc/$header_name" "$SDK_PARENT/project/src/$header_name"
+                echo "GCCE header alias: src/$header_name -> ../inc/$header_name"
+              fi
+            done < <(find "$SDK_PARENT/project/inc" -maxdepth 1 -type f -iname '*.h' -print0)
+          fi
+
           # GCCE's POSIX-side helper resolves S:\project as /project.
           # The runner's Linux root does not contain that path by default.
           # Expose the temporary project copy at the exact path requested by
@@ -621,7 +635,7 @@ jobs:
             -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "uidcrc.exe" \
           \) -exec dirname {} \; | sort -u)
 
-          WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\gcc\\bin;S:\\epoc32\\tools;S:\\strawberry-perl\\c\\bin;S:\\strawberry-perl\\perl\\bin${EXTRA_WIN_PATHS}"
+          WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\gcc\\bin;S:\\epoc32\\tools;S:\\CommonFileTools\\tools;S:\\strawberry-perl\\c\\bin;S:\\strawberry-perl\\perl\\bin${EXTRA_WIN_PATHS}"
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
@@ -1072,7 +1086,7 @@ jobs:
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};S:\\gcce-internals;C:\windows\system32;C:\windows
           set PERL5LIB=S:\\perllib;S:\\strawberry-perl\\perl\\site\\lib;S:\\strawberry-perl\\perl\\vendor\\lib;S:\\strawberry-perl\\perl\\lib
-          set COMPILER_PATH=S:\\gcce-internals\\
+          set COMPILER_PATH=S:\\gcce-internals;S:\\CommonFileTools\\tools
           S:
           cd \\project\\group
           echo === Menjalankan abld build gcce urel ===
