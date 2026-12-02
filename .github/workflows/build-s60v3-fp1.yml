@@ -463,12 +463,12 @@ jobs:
           # GCCE's driver must find its private cc1plus compiler helper.
           # Expose the discovered helper directory through S: so the compiler
           # can resolve it even though its executable is launched via S:\\wgcce.
-          CC1PLUS_EXE=$(find "$WINEPREFIX/drive_c/CSL Arm Toolchain" "$SDK_DIR" \\
+          CC1PLUS_EXE=$(find "$WINEPREFIX/drive_c/CSL Arm Toolchain" "$SDK_DIR" \
             -type f \( -iname "cc1plus.exe" -o -iname "cc1plus" \) -print 2>/dev/null | head -n 1 || true)
           if [ -z "$CC1PLUS_EXE" ]; then
             echo "::error::GCCE cc1plus tidak ditemukan; memeriksa isi instalasi compiler."
-            find "$WINEPREFIX/drive_c/CSL Arm Toolchain" -maxdepth 8 -type f \\
-              | grep -Ei 'cc1|gcc|g\\+\\+' | head -n 120 || true
+            find "$WINEPREFIX/drive_c/CSL Arm Toolchain" -maxdepth 8 -type f \
+              | grep -Ei 'cc1|gcc|g\+\+' | head -n 120 || true
             exit 1
           fi
           CC1PLUS_DIR=$(dirname "$CC1PLUS_EXE")
