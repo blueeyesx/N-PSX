@@ -316,9 +316,8 @@ jobs:
           fi
           sudo ln -s "$SDK_PARENT/symbian-root" /symbian-root
           echo "GCCE POSIX SDK mapping: $(readlink -f /symbian-root/EPOC32/INCLUDE)"
-          if [ ! -f /symbian-root/EPOC32/INCLUDE/GCCE/GCCE.h ]; then
-            echo "::error::Header GCCE.h tidak dapat diakses melalui path POSIX yang dipakai compiler."
-            ls -la /symbian-root/EPOC32/INCLUDE | head -n 40
+          if [ ! -d /symbian-root/EPOC32/INCLUDE ]; then
+            echo "::error::Direktori include SDK tidak dapat diakses melalui path POSIX."
             exit 1
           fi
 
@@ -390,6 +389,14 @@ jobs:
             find "$INC_DIR" -type f -iname "*gcce*.h" | head -n 40
             exit 1
           fi
+
+          # Verify the exact absolute path used by GCCE's POSIX-side frontend.
+          if [ ! -f /symbian-root/EPOC32/INCLUDE/GCCE/GCCE.h ]; then
+            echo "::error::Header GCCE.h tidak dapat diakses melalui path POSIX compiler."
+            ls -la /symbian-root/EPOC32/INCLUDE/GCCE
+            exit 1
+          fi
+          echo "GCCE POSIX header path OK: /symbian-root/EPOC32/INCLUDE/GCCE/GCCE.h"
 
           # Uji setiap kandidat perl.exe di SDK secara langsung lewat Wine
           WORKING_PERL=""
