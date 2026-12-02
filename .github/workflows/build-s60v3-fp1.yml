@@ -352,6 +352,23 @@ jobs:
             fi
           fi
 
+          # GCCE's generated makefile requests this exact mixed-case path on a
+          # Linux filesystem. The SDK payload may ship the header under gcce/gcce.h.
+          GCCE_HEADER=$(find "$INC_DIR" -type f -iname "GCCE.h" | head -n 1 || true)
+          if [ -z "$GCCE_HEADER" ]; then
+            GCCE_HEADER=$(find "$INC_DIR" -type f -iname "gcce.h" | head -n 1 || true)
+          fi
+          if [ -n "$GCCE_HEADER" ] && [ ! -e "$INC_DIR/GCCE/GCCE.h" ]; then
+            mkdir -p "$INC_DIR/GCCE"
+            ln -s "$GCCE_HEADER" "$INC_DIR/GCCE/GCCE.h"
+            echo "GCCE header case alias: $INC_DIR/GCCE/GCCE.h -> $GCCE_HEADER"
+          fi
+          if [ ! -f "$INC_DIR/GCCE/GCCE.h" ]; then
+            echo "::error::Header GCCE.h tidak ditemukan pada SDK include."
+            find "$INC_DIR" -type f -iname "*gcce*.h" | head -n 40
+            exit 1
+          fi
+
           # Uji setiap kandidat perl.exe di SDK secara langsung lewat Wine
           WORKING_PERL=""
           while IFS= read -r cand; do
@@ -488,6 +505,20 @@ jobs:
           ln -s "$PERL_MODULE_DIR" "$SDK_PARENT/perllib"
           echo "Direktori modul Perl: $PERL_MODULE_DIR"
 
+          # Expose the complete portable Perl tree on S:, not only the folder
+          # containing FindBin.pm. Symbian's helper scripts load XML::Parser
+          # from Strawberry Perl's site/vendor library directories.
+          rm -rf "$SDK_PARENT/strawberry-perl"
+          ln -s "$SDK_DIR/strawberry-perl" "$SDK_PARENT/strawberry-perl"
+          for perl_lib in \
+            "$SDK_DIR/strawberry-perl/perl/site/lib" \
+            "$SDK_DIR/strawberry-perl/perl/vendor/lib" \
+            "$SDK_DIR/strawberry-perl/perl/lib"; do
+            if [ -d "$perl_lib" ]; then
+              echo "Perl library tersedia: $perl_lib"
+            fi
+          done
+
           # Strawberry Perl ships XML::Parser as an XS module, but Wine may not
           # find its Expat runtime DLL. Put the matching DLL beside Expat.xs.dll,
           # where the Windows loader can resolve the dependency reliably.
@@ -561,7 +592,7 @@ jobs:
             -iname "makesis.exe" -o -iname "signsis.exe" -o -iname "mifconv.exe" -o -iname "uidcrc.exe" \
           \) -exec dirname {} \; | sort -u)
 
-          WIN_PATHS="S:\\wperl;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS}"
+          WIN_PATHS="S:\\wperl;S:\\strawberry-perl\\c\\bin;S:\\strawberry-perl\\perl\\bin;S:\\wgcce;S:\\epoc32\\tools;S:\\epoc32\\gcc\\bin${EXTRA_WIN_PATHS}"
           echo "WIN_SDK_PATH=$WIN_PATHS" >> "$GITHUB_ENV"
           echo "Windows PATH untuk Wine: $WIN_PATHS"
 
@@ -1011,7 +1042,7 @@ jobs:
           @echo off
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};S:\\gcce-internals;C:\windows\system32;C:\windows
-          set PERL5LIB=S:\\perllib
+          set PERL5LIB=S:\\perllib;S:\\strawberry-perl\\perl\\site\\lib;S:\\strawberry-perl\\perl\\vendor\\lib;S:\\strawberry-perl\\perl\\lib
           set COMPILER_PATH=S:\\gcce-internals\\
           S:
           cd \\project\\group
