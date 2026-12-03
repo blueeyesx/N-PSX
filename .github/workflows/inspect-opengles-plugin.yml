@@ -78,7 +78,7 @@ jobs:
                   end=hits[i+1][0] if i+1<len(hits) else len(b)
                   path=out/f"isc-{i:02d}-offset-{off}.cab"
                   path.write_bytes(b[off:end])
-                  f.write(f"{path} offset={off} length={end-off} version=0x{ver:08x} major={major} descriptor_offset={do} descriptor_size={ds}\\n")
+                  f.write(f"{path} offset={off} length={end-off} version=0x{ver:08x} major={major} descriptor_offset={do} descriptor_size={ds}\n")
           print((out/"candidate-index.txt").read_text())
           PY
 
