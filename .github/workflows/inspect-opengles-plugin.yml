@@ -25,58 +25,42 @@ jobs:
             --dir plugin
           test -s plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip
 
-      - name: Extract and inspect plug-in archive
+      - name: Extract embedded InstallShield cabinet
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y p7zip-full innoextract cabextract unshield
+          sudo apt-get install -y p7zip-full cabextract
           unzip -q plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip -d extracted
           EXE="extracted/OpenGL Plugin.exe"
           test -s "$EXE"
-          {
-            echo "=== Installer type ==="
-            file "$EXE"
-            echo
-            echo "=== 7-Zip container listing ==="
-            7z l "$EXE" || true
-            echo
-            echo "=== InstallShield listing ==="
-            unshield l "$EXE" || true
-            echo
-            echo "=== Inno Setup check ==="
-            innoextract --list "$EXE" || true
-            echo
-            echo "=== CAB check ==="
-            cabextract -l "$EXE" || true
-            echo
-            echo "=== Relevant installer strings ==="
-            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|destination' | head -300 || true
-            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|destination' | head -300 || true
-          } | tee installer-container-report.txt
 
-          mkdir -p sevenzip-extracted installshield-extracted
-          7z x -y "$EXE" -osevenzip-extracted > sevenzip-extract.log 2>&1 || true
-          unshield x -d installshield-extracted "$EXE" > installshield-extract.log 2>&1 || true
+          # 7-Zip previously identified the embedded LZX cabinet at this exact offset/size.
+          dd if="$EXE" of=OpenGLPlugin-payload.cab bs=1 skip=5027528 count=543349 status=none
+          test -s OpenGLPlugin-payload.cab
+          file OpenGLPlugin-payload.cab | tee cabinet-file-type.txt
+          7z l OpenGLPlugin-payload.cab | tee cabinet-list.txt
+          mkdir -p cabinet-files
+          7z x -y OpenGLPlugin-payload.cab -ocabinet-files > cabinet-extract.log 2>&1
           {
-            echo "=== 7-Zip extracted files ==="
-            find sevenzip-extracted -type f -printf '%P | %s bytes\n' | sort || true
+            echo "=== Extracted plugin files ==="
+            find cabinet-files -type f -printf '%P | %s bytes\n' | sort
             echo
-            echo "=== InstallShield extracted files ==="
-            find installshield-extracted -type f -printf '%P | %s bytes\n' | sort || true
+            echo "=== EGL/GLES headers and libraries ==="
+            find cabinet-files -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
             echo
-            echo "=== OpenGL headers and libraries found ==="
-            find sevenzip-extracted installshield-extracted -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
-          } | tee installer-extracted-files.txt
+            echo "=== SDK target directories ==="
+            find cabinet-files -type d | grep -Ei '(epoc32|include|armv5|winscw|lib)' | sort || true
+          } | tee extracted-plugin-inventory.txt
 
-      - name: Upload complete inspection report
+      - name: Upload extracted plugin payload
         uses: actions/upload-artifact@v4
         with:
-          name: OpenGLES-1.1-plugin-deep-inspection
+          name: OpenGLES-1.1-extracted-payload
           path: |
-            installer-container-report.txt
-            installer-extracted-files.txt
-            sevenzip-extract.log
-            installshield-extract.log
-            sevenzip-extracted/
-            installshield-extracted/
-          if-no-files-found: warn
+            OpenGLPlugin-payload.cab
+            cabinet-file-type.txt
+            cabinet-list.txt
+            cabinet-extract.log
+            extracted-plugin-inventory.txt
+            cabinet-files/
+          if-no-files-found: error
