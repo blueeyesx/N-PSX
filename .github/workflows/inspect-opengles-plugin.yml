@@ -32,7 +32,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y p7zip-full cabextract
           EXE="extracted/OpenGL Plugin.exe"
-          mkdir -p carved-cabinets extracted-cabinets
+          mkdir -p carved-cabinets extracted-cabinets original-installer
           python3 - <<'PY'
           import os, struct
           data=open("extracted/OpenGL Plugin.exe","rb").read()
@@ -55,10 +55,46 @@ jobs:
           print(f"Found {len(found)} valid MSCF cabinet signature(s)")
           PY
 
+          cp "$EXE" "original-installer/OpenGL Plugin.exe"
+
+          python3 - <<'PY' > installer-overlay-signatures.txt
+          import pathlib, struct
+          p=pathlib.Path("extracted/OpenGL Plugin.exe")
+          b=p.read_bytes()
+          pe=struct.unpack_from("<I",b,0x3c)[0]
+          opt=pe+24
+          magic=struct.unpack_from("<H",b,opt)[0]
+          sec_count=struct.unpack_from("<H",b,pe+6)[0]
+          opt_size=struct.unpack_from("<H",b,pe+20)[0]
+          sec=opt+opt_size
+          end=0
+          rows=[]
+          for i in range(sec_count):
+              off=sec+i*40
+              name=b[off:off+8].split(bytes([0]),1)[0].decode("ascii","replace")
+              raw_size,raw_ptr=struct.unpack_from("<II",b,off+16)
+              end=max(end,raw_ptr+raw_size)
+              rows.append((name,raw_ptr,raw_size))
+          print(f"file_size={len(b)} pe_offset={pe} sections_end={end} overlay_start={end} overlay_size={len(b)-end}")
+          for name,off,size in rows: print(f"SECTION {name} raw_offset={off} raw_size={size}")
+          tail=b[end:]
+          for sig in (b"MSCF",b"PK\\x03\\x04",b"7z\\xbc\\xaf\\x27\\x1c",b"Rar!\\x1a\\x07",b"ISc("):
+              pos=0; hits=[]
+              while True:
+                  pos=tail.find(sig,pos)
+                  if pos<0: break
+                  hits.append(end+pos); pos+=1
+              if hits: print(f"SIGNATURE {sig!r}: {hits[:100]}")
+          print("Overlay first 128 bytes:",tail[:128].hex(" "))
+          PY
+
           {
             echo "=== EXE metadata ==="
             file "$EXE"
             sha256sum "$EXE"
+            echo
+            echo "=== PE overlay / embedded signatures ==="
+            cat installer-overlay-signatures.txt
             echo
             echo "=== Embedded cabinet offsets ==="
             cat cabinet-offsets.txt
@@ -94,6 +130,8 @@ jobs:
             cabinet-carving-report.txt
             installer-7z-listing.txt
             installer-payload-strings.txt
+            installer-overlay-signatures.txt
+            original-installer/
             carved-cabinets/
             extracted-cabinets/
           if-no-files-found: warn
