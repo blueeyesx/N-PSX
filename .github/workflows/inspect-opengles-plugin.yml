@@ -25,56 +25,58 @@ jobs:
             --dir plugin
           test -s plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip
 
-      - name: Inspect archive without installing
-        run: |
-          set -euo pipefail
-          ZIP="plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip"
-          unzip -l "$ZIP" | tee plugin-archive-list.txt
-          mkdir extracted
-          unzip -q "$ZIP" -d extracted
-          {
-            echo "=== Candidate installers, documentation and manifests ==="
-            find extracted -type f | grep -Ei '\\.(exe|msi|bat|cmd|ini|inf|txt|pdf|xml)$' | sort || true
-            echo
-            echo "=== OpenGL ES headers and import libraries ==="
-            find extracted -type f | grep -Ei '(\\.(dso|lib|h|mmp)$|egl|gles|opengles)' | sort || true
-            echo
-            echo "=== All files ==="
-            find extracted -type f -printf '%P | %s bytes\\n' | sort
-          } | tee plugin-inspection.txt
-
-      - name: Inspect Windows installer container
+      - name: Extract and inspect plug-in archive
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y p7zip-full innoextract cabextract
+          sudo apt-get install -y p7zip-full innoextract cabextract unshield
+          unzip -q plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip -d extracted
           EXE="extracted/OpenGL Plugin.exe"
           test -s "$EXE"
           {
-            echo "=== Installer file type ==="
+            echo "=== Installer type ==="
             file "$EXE"
             echo
-            echo "=== 7-Zip archive listing ==="
+            echo "=== 7-Zip container listing ==="
             7z l "$EXE" || true
             echo
-            echo "=== Inno Setup inspection ==="
+            echo "=== InstallShield listing ==="
+            unshield l "$EXE" || true
+            echo
+            echo "=== Inno Setup check ==="
             innoextract --list "$EXE" || true
             echo
-            echo "=== CAB inspection ==="
+            echo "=== CAB check ==="
             cabextract -l "$EXE" || true
             echo
-            echo "=== Installer strings (paths and OpenGL identifiers) ==="
-            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include' | head -200 || true
-            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include' | head -200 || true
+            echo "=== Relevant installer strings ==="
+            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|destination' | head -300 || true
+            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|destination' | head -300 || true
           } | tee installer-container-report.txt
-          mkdir -p installer-extracted
-          7z x -y "$EXE" -oinstaller-extracted > installer-extract.log 2>&1 || true
-          find installer-extracted -type f -printf '%P | %s bytes\\n' | sort | tee installer-extracted-files.txt
 
-      - name: Upload inspection report
+          mkdir -p sevenzip-extracted installshield-extracted
+          7z x -y "$EXE" -osevenzip-extracted > sevenzip-extract.log 2>&1 || true
+          unshield x -d installshield-extracted "$EXE" > installshield-extract.log 2>&1 || true
+          {
+            echo "=== 7-Zip extracted files ==="
+            find sevenzip-extracted -type f -printf '%P | %s bytes\n' | sort || true
+            echo
+            echo "=== InstallShield extracted files ==="
+            find installshield-extracted -type f -printf '%P | %s bytes\n' | sort || true
+            echo
+            echo "=== OpenGL headers and libraries found ==="
+            find sevenzip-extracted installshield-extracted -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
+          } | tee installer-extracted-files.txt
+
+      - name: Upload complete inspection report
         uses: actions/upload-artifact@v4
         with:
-          name: OpenGLES-1.1-plugin-inspection
+          name: OpenGLES-1.1-plugin-deep-inspection
           path: |
-            plugin-archive-list.txt
-            plugin-inspection.txt
+            installer-container-report.txt
+            installer-extracted-files.txt
+            sevenzip-extract.log
+            installshield-extract.log
+            sevenzip-extracted/
+            installshield-extracted/
+          if-no-files-found: warn
