@@ -26,67 +26,74 @@ jobs:
           unzip -q plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip -d extracted
           test -s "extracted/OpenGL Plugin.exe"
 
-      - name: Extract complete installer container
+      - name: Scan and extract embedded cabinets
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y p7zip-full cabextract
           EXE="extracted/OpenGL Plugin.exe"
-          mkdir -p full-installer-extracted
+          mkdir -p carved-cabinets extracted-cabinets
+          python3 - <<'PY'
+          import os, struct
+          data=open("extracted/OpenGL Plugin.exe","rb").read()
+          found=[]
+          pos=0
+          while True:
+              pos=data.find(b"MSCF",pos)
+              if pos<0: break
+              if pos+36<=len(data):
+                  size=struct.unpack_from("<I",data,pos+8)[0]
+                  if size>=36 and pos+size<=len(data):
+                      found.append((pos,size))
+              pos+=4
+          with open("cabinet-offsets.txt","w") as f:
+              for i,(off,size) in enumerate(found):
+                  name=f"cabinet-{i:02d}-offset-{off}-size-{size}.cab"
+                  with open(os.path.join("carved-cabinets",name),"wb") as out:
+                      out.write(data[off:off+size])
+                  f.write(f"{name}\n")
+          print(f"Found {len(found)} valid MSCF cabinet signature(s)")
+          PY
+
           {
-            echo "=== Installer file metadata ==="
+            echo "=== EXE metadata ==="
             file "$EXE"
             sha256sum "$EXE"
             echo
-            echo "=== Full installer archive listing ==="
-            7z l -slt "$EXE" || true
+            echo "=== Embedded cabinet offsets ==="
+            cat cabinet-offsets.txt
             echo
-            echo "=== Installer strings ==="
-            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|cab|setup|\.inx' | head -500 || true
-            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|cab|setup|\.inx' | head -500 || true
-          } | tee full-installer-report.txt
-
-          7z x -y "$EXE" -ofull-installer-extracted > full-installer-extract.log 2>&1 || true
-          {
-            echo "=== Complete extracted file inventory ==="
-            find full-installer-extracted -type f -printf '%P | %s bytes\n' | sort
+            echo "=== Cabinet file listings ==="
+            for cab in carved-cabinets/*.cab; do
+              [ -f "$cab" ] || continue
+              echo "--- $cab ---"
+              file "$cab"
+              7z l "$cab" || true
+              out="extracted-cabinets/$(basename "$cab" .cab)"
+              mkdir -p "$out"
+              7z x -y "$cab" -o"$out" || true
+            done
             echo
-            echo "=== Installer cabinets and setup metadata ==="
-            find full-installer-extracted -type f | grep -Ei '(\.cab$|\.hdr$|\.inx$|setup|\.ini$|\.iss$|\.dat$)' | sort || true
+            echo "=== All extracted files ==="
+            find extracted-cabinets -type f -printf '%P | %s bytes\n' | sort
             echo
-            echo "=== OpenGL headers and import libraries ==="
-            find full-installer-extracted -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
-          } | tee full-installer-inventory.txt
+            echo "=== EGL/GLES candidates ==="
+            find extracted-cabinets -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
+          } | tee cabinet-carving-report.txt
 
-          # Attempt extraction of any nested InstallShield cabinets discovered.
-          mkdir -p nested-cabinets
-          while IFS= read -r cab; do
-            [ -n "$cab" ] || continue
-            rel=$(printf '%s' "$cab" | sed 's#/#_#g')
-            out="nested-cabinets/$rel"
-            mkdir -p "$out"
-            echo "Extracting nested cabinet: $cab"
-            7z x -y "$cab" -o"$out" >> nested-cabinet-extract.log 2>&1 || true
-          done < <(find full-installer-extracted -type f \( -iname '*.cab' -o -iname '*.hdr' \) | sort)
+          # Preserve the original InstallShield container listing for diagnosis.
+          7z l -slt "$EXE" > installer-7z-listing.txt 2>&1 || true
+          strings -el "$EXE" | grep -Ei 'data[0-9]+\.cab|engine32\.cab|egl\.h|libGLES|epoc32|OpenGL11' > installer-payload-strings.txt || true
 
-          {
-            echo "=== Nested cabinet extraction inventory ==="
-            find nested-cabinets -type f -printf '%P | %s bytes\n' | sort
-            echo
-            echo "=== All EGL/GLES candidates ==="
-            find full-installer-extracted nested-cabinets -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
-          } | tee nested-cabinet-inventory.txt
-
-      - name: Upload complete installer inspection
+      - name: Upload carved cabinet inspection
         uses: actions/upload-artifact@v4
         with:
-          name: OpenGLES-1.1-full-installer-inspection
+          name: OpenGLES-1.1-carved-cabinets
           path: |
-            full-installer-report.txt
-            full-installer-extract.log
-            full-installer-inventory.txt
-            nested-cabinet-extract.log
-            nested-cabinet-inventory.txt
-            full-installer-extracted/
-            nested-cabinets/
+            cabinet-offsets.txt
+            cabinet-carving-report.txt
+            installer-7z-listing.txt
+            installer-payload-strings.txt
+            carved-cabinets/
+            extracted-cabinets/
           if-no-files-found: warn
