@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y p7zip-full cabextract
+          sudo apt-get install -y p7zip-full cabextract unshield
           EXE="extracted/OpenGL Plugin.exe"
           mkdir -p carved-cabinets extracted-cabinets original-installer
           python3 - <<'PY'
