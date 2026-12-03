@@ -43,6 +43,34 @@ jobs:
             find extracted -type f -printf '%P | %s bytes\\n' | sort
           } | tee plugin-inspection.txt
 
+      - name: Inspect Windows installer container
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full innoextract cabextract
+          EXE="extracted/OpenGL Plugin.exe"
+          test -s "$EXE"
+          {
+            echo "=== Installer file type ==="
+            file "$EXE"
+            echo
+            echo "=== 7-Zip archive listing ==="
+            7z l "$EXE" || true
+            echo
+            echo "=== Inno Setup inspection ==="
+            innoextract --list "$EXE" || true
+            echo
+            echo "=== CAB inspection ==="
+            cabextract -l "$EXE" || true
+            echo
+            echo "=== Installer strings (paths and OpenGL identifiers) ==="
+            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include' | head -200 || true
+            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include' | head -200 || true
+          } | tee installer-container-report.txt
+          mkdir -p installer-extracted
+          7z x -y "$EXE" -oinstaller-extracted > installer-extract.log 2>&1 || true
+          find installer-extracted -type f -printf '%P | %s bytes\\n' | sort | tee installer-extracted-files.txt
+
       - name: Upload inspection report
         uses: actions/upload-artifact@v4
         with:
