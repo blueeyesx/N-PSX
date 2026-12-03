@@ -782,7 +782,7 @@ jobs:
           set "EPOCROOT=\symbian-root\"
           echo EPOCROOT=[%EPOCROOT%]
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
-          set PERL5LIB=S:\perllib
+          set PERL5LIB=S:\perllib;S:\strawberry-perl\perl\site\lib;S:\strawberry-perl\perl\vendor\lib;S:\strawberry-perl\perl\lib
           S:
           cd \project\group
           echo === Versi Perl ===
@@ -814,7 +814,7 @@ jobs:
           @echo off
           set "EPOCROOT=\symbian-root\"
           set PATH=${WIN_SDK_PATH};C:\windows\system32;C:\windows
-          set PERL5LIB=S:\perllib
+          set PERL5LIB=S:\perllib;S:\strawberry-perl\perl\site\lib;S:\strawberry-perl\perl\vendor\lib;S:\strawberry-perl\perl\lib
           S:
           cd \project\group
           S:\wperl\perl.exe -S makmake.pl -D \project\group\NPSX GCCE
