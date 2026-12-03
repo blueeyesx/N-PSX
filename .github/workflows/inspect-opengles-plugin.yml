@@ -23,44 +23,70 @@ jobs:
             --repo blueeyesx/N-PSX \
             --pattern "opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
             --dir plugin
-          test -s plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip
+          unzip -q plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip -d extracted
+          test -s "extracted/OpenGL Plugin.exe"
 
-      - name: Extract embedded InstallShield cabinet
+      - name: Extract complete installer container
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y p7zip-full cabextract
-          unzip -q plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip -d extracted
           EXE="extracted/OpenGL Plugin.exe"
-          test -s "$EXE"
-
-          # 7-Zip previously identified the embedded LZX cabinet at this exact offset/size.
-          dd if="$EXE" of=OpenGLPlugin-payload.cab bs=1 skip=5027528 count=543349 status=none
-          test -s OpenGLPlugin-payload.cab
-          file OpenGLPlugin-payload.cab | tee cabinet-file-type.txt
-          7z l OpenGLPlugin-payload.cab | tee cabinet-list.txt
-          mkdir -p cabinet-files
-          7z x -y OpenGLPlugin-payload.cab -ocabinet-files > cabinet-extract.log 2>&1
+          mkdir -p full-installer-extracted
           {
-            echo "=== Extracted plugin files ==="
-            find cabinet-files -type f -printf '%P | %s bytes\n' | sort
+            echo "=== Installer file metadata ==="
+            file "$EXE"
+            sha256sum "$EXE"
             echo
-            echo "=== EGL/GLES headers and libraries ==="
-            find cabinet-files -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
+            echo "=== Full installer archive listing ==="
+            7z l -slt "$EXE" || true
             echo
-            echo "=== SDK target directories ==="
-            find cabinet-files -type d | grep -Ei '(epoc32|include|armv5|winscw|lib)' | sort || true
-          } | tee extracted-plugin-inventory.txt
+            echo "=== Installer strings ==="
+            strings -el "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|cab|setup|\.inx' | head -500 || true
+            strings "$EXE" | grep -Ei 'epoc|sdk|opengl|gles|egl|install|\.dso|\.lib|include|cab|setup|\.inx' | head -500 || true
+          } | tee full-installer-report.txt
 
-      - name: Upload extracted plugin payload
+          7z x -y "$EXE" -ofull-installer-extracted > full-installer-extract.log 2>&1 || true
+          {
+            echo "=== Complete extracted file inventory ==="
+            find full-installer-extracted -type f -printf '%P | %s bytes\n' | sort
+            echo
+            echo "=== Installer cabinets and setup metadata ==="
+            find full-installer-extracted -type f | grep -Ei '(\.cab$|\.hdr$|\.inx$|setup|\.ini$|\.iss$|\.dat$)' | sort || true
+            echo
+            echo "=== OpenGL headers and import libraries ==="
+            find full-installer-extracted -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
+          } | tee full-installer-inventory.txt
+
+          # Attempt extraction of any nested InstallShield cabinets discovered.
+          mkdir -p nested-cabinets
+          while IFS= read -r cab; do
+            [ -n "$cab" ] || continue
+            rel=$(printf '%s' "$cab" | sed 's#/#_#g')
+            out="nested-cabinets/$rel"
+            mkdir -p "$out"
+            echo "Extracting nested cabinet: $cab"
+            7z x -y "$cab" -o"$out" >> nested-cabinet-extract.log 2>&1 || true
+          done < <(find full-installer-extracted -type f \( -iname '*.cab' -o -iname '*.hdr' \) | sort)
+
+          {
+            echo "=== Nested cabinet extraction inventory ==="
+            find nested-cabinets -type f -printf '%P | %s bytes\n' | sort
+            echo
+            echo "=== All EGL/GLES candidates ==="
+            find full-installer-extracted nested-cabinets -type f | grep -Ei '(egl|gles|opengl|\.dso$|\.lib$|\.h$)' | sort || true
+          } | tee nested-cabinet-inventory.txt
+
+      - name: Upload complete installer inspection
         uses: actions/upload-artifact@v4
         with:
-          name: OpenGLES-1.1-extracted-payload
+          name: OpenGLES-1.1-full-installer-inspection
           path: |
-            OpenGLPlugin-payload.cab
-            cabinet-file-type.txt
-            cabinet-list.txt
-            cabinet-extract.log
-            extracted-plugin-inventory.txt
-            cabinet-files/
-          if-no-files-found: error
+            full-installer-report.txt
+            full-installer-extract.log
+            full-installer-inventory.txt
+            nested-cabinet-extract.log
+            nested-cabinet-inventory.txt
+            full-installer-extracted/
+            nested-cabinets/
+          if-no-files-found: warn
