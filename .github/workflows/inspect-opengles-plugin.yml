@@ -1,0 +1,52 @@
+name: Inspect OpenGL ES 1.1 SDK Plug-in
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-opengles-plugin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download plug-in ZIP
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p plugin
+          gh release download sdks60v31 \
+            --repo blueeyesx/N-PSX \
+            --pattern "opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
+            --dir plugin
+          test -s plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip
+
+      - name: Inspect archive without installing
+        run: |
+          set -euo pipefail
+          ZIP="plugin/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip"
+          unzip -l "$ZIP" | tee plugin-archive-list.txt
+          mkdir extracted
+          unzip -q "$ZIP" -d extracted
+          {
+            echo "=== Candidate installers, documentation and manifests ==="
+            find extracted -type f | grep -Ei '\\.(exe|msi|bat|cmd|ini|inf|txt|pdf|xml)$' | sort || true
+            echo
+            echo "=== OpenGL ES headers and import libraries ==="
+            find extracted -type f | grep -Ei '(\\.(dso|lib|h|mmp)$|egl|gles|opengles)' | sort || true
+            echo
+            echo "=== All files ==="
+            find extracted -type f -printf '%P | %s bytes\\n' | sort
+          } | tee plugin-inspection.txt
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenGLES-1.1-plugin-inspection
+          path: |
+            plugin-archive-list.txt
+            plugin-inspection.txt
