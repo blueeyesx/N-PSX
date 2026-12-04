@@ -966,6 +966,11 @@ jobs:
                                   fprintf(stderr, "N-PSX wrapper: GCC_LIB_PATH fixed to GCCE runtime\n");
                                   continue;
                               }
+                              if (i == 2) {
+                                  fputs("STATIC_LIBS = -LS:\\wgcce\\..\\arm-none-symbianelf\\lib -LS:\\wgcce\\..\\lib\\gcc\\arm-none-symbianelf\\3.4.3\r\n", out);
+                                  fprintf(stderr, "N-PSX wrapper: STATIC_LIBS uses verified ARM Symbian library directories\n");
+                                  continue;
+                              }
                           }
                       }
                   }
