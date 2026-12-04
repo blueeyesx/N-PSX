@@ -6,23 +6,23 @@ EPOCSTACKSIZE   0x10000
 EPOCHEAPSIZE    0x100000 0x1000000
 CAPABILITY      LocalServices NetworkServices ReadUserData WriteUserData UserEnvironment
 
-SOURCEPATH      ..\src
+SOURCEPATH      ..\\src
 SOURCE          Main.cpp AppUi.cpp GlView.cpp Config.cpp Orientation.cpp Core.cpp SaveState.cpp Cheats.cpp Netplay.cpp I18n.cpp Logger.cpp Library.cpp GlText.cpp CoverLoader.cpp R3000.cpp R3000Blocks.cpp Gpu.cpp PsxBus.cpp Cdrom.cpp Gte.cpp Spu.cpp Mdec.cpp Screenshot.cpp MemCard.cpp InputMap.cpp KeyDefaults.cpp PsxAudio.cpp
-SOURCEPATH      ..\data
+SOURCEPATH      ..\\data
 START RESOURCE  NPSX.rss
 HEADER
-TARGETPATH      resource\apps
+TARGETPATH      resource\\apps
 END
 START RESOURCE  NPSX_reg.rss
-TARGETPATH      private\10003a3f\apps
+TARGETPATH      private\\10003a3f\\apps
 END
 
-USERINCLUDE     ..\inc
-SYSTEMINCLUDE   \epoc32\include \epoc32\include\libc
+USERINCLUDE     ..\\inc
+SYSTEMINCLUDE   \\epoc32\\include \\epoc32\\include\\libc
 
 LIBRARY euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib
 LIBRARY efsrv.lib estor.lib bafl.lib fbscli.lib bitgdi.lib gdi.lib
-LIBRARY libEGL.lib libGLESv1_CM.lib
+LIBRARY libgles_cm.lib
 LIBRARY esock.lib insock.lib commdb.lib bluetooth.lib btmanclient.lib
 LIBRARY imageconversion.lib bitmaptransforms.lib sendui.lib mediaclientaudiostream.lib
 LIBRARY RRSensorApi.lib
