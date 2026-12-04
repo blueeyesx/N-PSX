@@ -14,12 +14,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Download plugin archive
+      - name: Download plugin archive through GitHub release asset API
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          URL="https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/S60v3.FP1.plugin.zip"
-          curl --fail --location --retry 3 --retry-delay 2 "$URL" --output plugin.zip
+          URL="https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/830225991"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$URL" --output plugin.zip
           echo "Downloaded bytes: $(stat -c '%s' plugin.zip)"
           echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  plugin.zip" | sha256sum --check
 
