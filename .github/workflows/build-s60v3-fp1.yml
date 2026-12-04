@@ -952,7 +952,21 @@ jobs:
                       if (strncmp(p, vars[i], len) == 0) {
                           char *q = p + len;
                           while (*q == ' ' || *q == '\t') q++;
-                          if (*q == '=') assignment = 1;
+                          if (*q == '=') {
+                              assignment = 1;
+                              /* Use verified CodeSourcery ARM Symbian runtime roots.
+                                 The generated relative libgcc.a path is broken under Wine. */
+                              if (i == 0) {
+                                  fputs("CC_INSTALL_PATH=C:\\CSL Arm Toolchain\r\n", out);
+                                  fprintf(stderr, "N-PSX wrapper: CC_INSTALL_PATH fixed to GCCE runtime\n");
+                                  continue;
+                              }
+                              if (i == 1) {
+                                  fputs("GCC_LIB_PATH=C:\\CSL Arm Toolchain\\lib\\gcc\\arm-none-symbianelf\\3.4.3\r\n", out);
+                                  fprintf(stderr, "N-PSX wrapper: GCC_LIB_PATH fixed to GCCE runtime\n");
+                                  continue;
+                              }
+                          }
                       }
                   }
                   fputs(assignment ? p : line, out);
