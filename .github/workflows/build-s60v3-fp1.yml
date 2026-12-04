@@ -548,9 +548,10 @@ jobs:
 
           # Diagnose target-runtime archives from the same GCCE installation.
           echo "=== Inventaris library runtime GCCE ==="
-          find "$SDK_DIR" "$WINEPREFIX/drive_c/CSL Arm Toolchain" -type f \\
-            \( -iname "libsupc++.a" -o -iname "libstdc++.a" -o -iname "libgcc.a" \\) \\
-            -printf '%p | %s bytes\\n' 2>/dev/null | sort -u | head -n 160
+          for library in libsupc++.a libstdc++.a libgcc.a; do
+            echo "--- $library ---"
+            find "$SDK_DIR" "$WINEPREFIX/drive_c/CSL Arm Toolchain" -type f -iname "$library" -print 2>/dev/null | head -n 80
+          done
           echo "=== Resolusi library menurut GCCE ==="
           wine "$GCC_EXE" -print-file-name=libsupc++.a 2>&1 || true
           wine "$GCC_EXE" -print-file-name=libstdc++.a 2>&1 || true
