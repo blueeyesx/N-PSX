@@ -1,0 +1,94 @@
+name: Inspect S60v3 FP1 Plugin
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-s60v3-fp1-plugin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download plugin archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/S60v3.FP1.plugin.zip"
+          curl --fail --location --retry 3 --retry-delay 2 "$URL" --output plugin.zip
+          echo "Downloaded bytes: $(stat -c '%s' plugin.zip)"
+          echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  plugin.zip" | sha256sum --check
+
+      - name: Inspect ZIP contents without extracting
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath
+          from collections import Counter
+          import os
+
+          archive = "plugin.zip"
+          report = []
+          with zipfile.ZipFile(archive) as z:
+              infos = [i for i in z.infolist() if not i.is_dir()]
+              report.append("S60v3 FP1 plugin archive inventory")
+              report.append(f"Files: {len(infos)}")
+              report.append(f"Uncompressed total: {sum(i.file_size for i in infos):,} bytes")
+              report.append("")
+              tops = Counter((i.filename.split("/", 1)[0] if "/" in i.filename else "[root]") for i in infos)
+              report.append("Top-level entries:")
+              for name, count in tops.most_common():
+                  report.append(f"  {name}: {count} files")
+              report.append("")
+              report.append("File type counts:")
+              exts = Counter(PurePosixPath(i.filename).suffix.lower() or "[no extension]" for i in infos)
+              for ext, count in exts.most_common():
+                  report.append(f"  {ext}: {count}")
+              report.append("")
+              report.append("Potential SDK/API components:")
+              needles = (".h", ".hrh", ".lib", ".mmp", ".pkg", ".rss", ".rsg", ".xml", ".ini", ".dll", ".exe", ".def", ".dso")
+              relevant = [i.filename for i in infos if PurePosixPath(i.filename).suffix.lower() in needles]
+              report.extend("  " + name for name in relevant[:500])
+              if len(relevant) > 500:
+                  report.append(f"  ... {len(relevant)-500} more matching files omitted")
+              report.append("")
+              report.append("Documentation candidates:")
+              docs = [i for i in infos if PurePosixPath(i.filename).name.lower().startswith(("readme", "release", "install", "license")) or PurePosixPath(i.filename).suffix.lower() in (".txt", ".pdf")]
+              for i in docs[:100]:
+                  report.append("  " + i.filename)
+                  if PurePosixPath(i.filename).suffix.lower() == ".txt" and i.file_size <= 20000:
+                      try:
+                          data = z.read(i).decode("utf-8", "replace")
+                          report.append("----- begin " + i.filename + " -----")
+                          report.append(data[:12000])
+                          report.append("----- end " + i.filename + " -----")
+                      except Exception as e:
+                          report.append("  [could not read text: " + str(e) + "]")
+              if len(docs) > 100:
+                  report.append(f"  ... {len(docs)-100} more documentation files omitted")
+
+          output = "\n".join(report) + "\n"
+          with open("plugin-inventory.txt", "w", encoding="utf-8") as f:
+              f.write(output)
+          print(output)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## S60v3 FP1 plugin inspection\n\n")
+              f.write(f"- Files: **{len(infos)}**\n")
+              f.write(f"- Uncompressed size: **{sum(i.file_size for i in infos):,} bytes**\n")
+              f.write("- SHA-256: **verified**\n\n")
+              f.write("Full inventory is attached as the s60v3-fp1-plugin-inventory artifact.\n")
+          PY
+
+      - name: Upload inventory report
+        uses: actions/upload-artifact@v4
+        with:
+          name: s60v3-fp1-plugin-inventory
+          path: plugin-inventory.txt
+          if-no-files-found: error
+          retention-days: 14
