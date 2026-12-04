@@ -82,6 +82,36 @@ jobs:
           print((out/"candidate-index.txt").read_text())
           PY
 
+          # InstallShield data1.cab records include a filename/volume preamble before ISc(.
+          # Keep that preamble as well as the raw ISc() slices; the signature alone is not a file boundary.
+          python3 - <<'PY'
+          import pathlib
+          b=pathlib.Path("extracted/OpenGL Plugin.exe").read_bytes()
+          hits=[]
+          p=0
+          while True:
+              p=b.find(b"ISc(",p)
+              if p<0: break
+              hits.append(p); p+=4
+          out=pathlib.Path("installshield-candidates")
+          for i,off in enumerate(hits[:3]):
+              start=max(0,off-64)
+              end=hits[i+1] if i+1<len(hits) else len(b)
+              (out/f"isc-prefixed-{i:02d}-offset-{start}.cab").write_bytes(b[start:end])
+          PY
+
+          for candidate in installshield-candidates/isc-prefixed-*.cab; do
+            [ -f "$candidate" ] || continue
+            base=$(basename "$candidate" .cab)
+            {
+              echo "=== $candidate (with preamble) ==="
+              file "$candidate"
+              unshield l "$candidate" || true
+            } > "installshield-extracted/$base-list.txt" 2>&1
+            mkdir -p "installshield-extracted/$base"
+            unshield x -d "installshield-extracted/$base" "$candidate" > "installshield-extracted/$base-extract.txt" 2>&1 || true
+          done
+
           while IFS= read -r line; do
             candidate="${line%% *}"
             base=$(basename "$candidate" .cab)
