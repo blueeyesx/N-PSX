@@ -151,6 +151,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: s60v3-fp1-plugin-inventory
-          path: |\n            plugin-inventory.txt\n            tool-comparison.txt
+          path: |
+            plugin-inventory.txt
+            tool-comparison.txt
           if-no-files-found: error
           retention-days: 14
