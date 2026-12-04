@@ -12,7 +12,7 @@ permissions:
 jobs:
   inspect-plugin:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Download plugin archive through GitHub release asset API
         shell: bash
@@ -91,10 +91,66 @@ jobs:
               f.write("Full inventory is attached as the s60v3-fp1-plugin-inventory artifact.\n")
           PY
 
+      - name: Download official S60v3.1 FP1 SDK archive for tool comparison
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL="https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814764336"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$URL" --output s60v31-sdk.zip
+          echo "Downloaded SDK bytes: $(stat -c '%s' s60v31-sdk.zip)"
+          echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60v31-sdk.zip" | sha256sum --check
+
+      - name: Compare bundled tool executables and SDK paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pefile
+          python3 - <<'PY'
+          import zipfile, os, pefile
+          from pathlib import PurePosixPath
+          wanted = {"makesis.exe", "signsis.exe", "bmconv.exe", "mifconv.exe", "svgtbincode.exe", "s60_31_aknskindesccompiler.exe"}
+          lines = ["S60v3 FP1 bundled-tool comparison", ""]
+          for archive in ("plugin.zip", "s60v31-sdk.zip"):
+              lines += [f"ARCHIVE: {archive}"]
+              with zipfile.ZipFile(archive) as z:
+                  matches = [i for i in z.infolist() if not i.is_dir() and PurePosixPath(i.filename).name.lower() in wanted]
+                  if not matches:
+                      lines.append("  No matching executable paths found.")
+                  for info in matches:
+                      lines.append(f"  {info.filename} ({info.file_size:,} bytes)")
+                      try:
+                          pe = pefile.PE(data=z.read(info), fast_load=True)
+                          pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+                          found = False
+                          for entry in getattr(pe, "FileInfo", []):
+                              for sub in entry:
+                                  for table in getattr(sub, "StringTable", []):
+                                      for key, value in table.entries.items():
+                                          k = key.decode(errors="replace")
+                                          if k in ("FileVersion", "ProductVersion", "CompanyName", "ProductName"):
+                                              lines.append("    " + k + ": " + value.decode(errors="replace"))
+                                              found = True
+                          if not found: lines.append("    No readable PE version strings.")
+                      except Exception as e:
+                          lines.append("    PE metadata unavailable: " + str(e))
+              lines.append("")
+          output = "\n".join(lines)
+          print(output)
+          with open("tool-comparison.txt", "w", encoding="utf-8") as f: f.write(output)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## Bundled tool comparison\n\nSee tool-comparison.txt artifact for executable paths and PE version metadata.\n")
+          PY
+
       - name: Upload inventory report
         uses: actions/upload-artifact@v4
         with:
           name: s60v3-fp1-plugin-inventory
-          path: plugin-inventory.txt
+          path: |\n            plugin-inventory.txt\n            tool-comparison.txt
           if-no-files-found: error
           retention-days: 14
