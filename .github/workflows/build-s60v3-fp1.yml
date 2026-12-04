@@ -521,9 +521,15 @@ jobs:
           wine "$GCC_EXE" --version
 
           # Buat symlink pendek langsung di S:\ (S:\wperl dan S:\wgcce) agar PATH selalu pendek dan valid
-          rm -rf "$SDK_PARENT/wperl" "$SDK_PARENT/wgcce"
+          rm -rf "$SDK_PARENT/wperl" "$SDK_PARENT/wgcce" "$SDK_PARENT/gcce-runtime"
           ln -s "$(dirname "$WORKING_PERL")" "$SDK_PARENT/wperl"
           ln -s "$(dirname "$GCC_EXE")" "$SDK_PARENT/wgcce"
+          # Expose the GCCE installation root itself on S:. wgcce points to
+          # the bin directory, so wgcce\\.. incorrectly resolves to S:.
+          ln -s "$WINEPREFIX/drive_c/CSL Arm Toolchain" "$SDK_PARENT/gcce-runtime"
+          test -f "$SDK_PARENT/gcce-runtime/arm-none-symbianelf/lib/libsupc++.a"
+          test -f "$SDK_PARENT/gcce-runtime/lib/gcc/arm-none-symbianelf/3.4.3/libgcc.a"
+          echo "GCCE runtime alias: S:\\gcce-runtime"
 
           # GCCE's driver must find its private cc1plus compiler helper.
           # Expose the discovered helper directory through S: so the compiler
@@ -968,7 +974,7 @@ jobs:
                               }
                               if (i == 2) {
                                   fputs("STATIC_LIBS = -LS:\\wgcce\\..\\arm-none-symbianelf\\lib -LS:\\wgcce\\..\\lib\\gcc\\arm-none-symbianelf\\3.4.3\r\n", out);
-                                  fprintf(stderr, "N-PSX wrapper: STATIC_LIBS uses verified ARM Symbian library directories\n");
+                                  fprintf(stderr, "N-PSX wrapper: STATIC_LIBS uses direct GCCE runtime alias\n");
                                   continue;
                               }
                           }
