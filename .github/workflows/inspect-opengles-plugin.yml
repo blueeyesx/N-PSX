@@ -100,6 +100,31 @@ jobs:
               (out/f"isc-prefixed-{i:02d}-offset-{start}.cab").write_bytes(b[start:end])
           PY
 
+          # The first ISc( block has no descriptor (volume); the next block has a descriptor
+          # and is likely data1.hdr. Pair them using the InstallShield split .hdr/.cab layout.
+          mkdir -p installshield-paired installshield-paired-extracted
+          python3 - <<'PY'
+          import pathlib
+          b=pathlib.Path("extracted/OpenGL Plugin.exe").read_bytes()
+          starts=[b.find(b"ISc(", p) for p in (0,)]
+          hits=[]; p=0
+          while True:
+              p=b.find(b"ISc(",p)
+              if p<0: break
+              hits.append(p); p+=4
+          if len(hits)>=3:
+              (pathlib.Path("installshield-paired")/"data1.cab").write_bytes(b[hits[0]:hits[1]])
+              (pathlib.Path("installshield-paired")/"data1.hdr").write_bytes(b[hits[1]:hits[2]])
+              (pathlib.Path("installshield-paired")/"data2.cab").write_bytes(b[hits[2]:])
+          PY
+          {
+            echo "=== Paired data1.cab + data1.hdr + data2.cab ==="
+            unshield -D 3 l installshield-paired/data1.cab || true
+          } > installshield-paired/list-debug.txt 2>&1
+          mkdir -p installshield-paired-extracted
+          unshield -D 3 -d installshield-paired-extracted x installshield-paired/data1.cab > installshield-paired/extract-debug.txt 2>&1 || true
+          find installshield-paired-extracted -type f -printf '%P | %s bytes\\n' | sort > installshield-paired/extracted-files.txt
+
           for candidate in installshield-candidates/isc-prefixed-*.cab; do
             [ -f "$candidate" ] || continue
             base=$(basename "$candidate" .cab)
