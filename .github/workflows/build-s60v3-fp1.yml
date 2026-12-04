@@ -537,10 +537,14 @@ jobs:
             exit 1
           fi
           CC1PLUS_DIR=$(dirname "$CC1PLUS_EXE")
-          rm -rf "$SDK_PARENT/gcce-internals"
-          ln -s "$CC1PLUS_DIR" "$SDK_PARENT/gcce-internals"
-          echo "GCCE C++ frontend: $CC1PLUS_EXE"
-          echo "GCCE_EXEC_PREFIX=S:\\gcce-internals\\"
+          # GCCE 3.4.3 sometimes fails to spawn cc1plus through Wine when the
+          # helper lives under libexec. Place a copy beside g++ so its driver
+          # can resolve the frontend using its normal executable search path.
+          GCC_BIN_DIR=$(dirname "$GCC_EXE")
+          install -m 0755 "$CC1PLUS_EXE" "$GCC_BIN_DIR/cc1plus.exe"
+          test -s "$GCC_BIN_DIR/cc1plus.exe"
+          echo "GCCE C++ frontend source: $CC1PLUS_EXE"
+          echo "GCCE C++ frontend beside driver: $GCC_BIN_DIR/cc1plus.exe"
 
           # Pastikan modul core Perl terlihat oleh tool Symbian yang berjalan melalui Wine.
           FINDBIN_PM=$(find "$SDK_DIR/strawberry-perl" -type f -iname "FindBin.pm" | head -n 1 || true)
