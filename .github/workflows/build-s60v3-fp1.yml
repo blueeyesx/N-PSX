@@ -973,7 +973,7 @@ jobs:
                                   continue;
                               }
                               if (i == 2) {
-                                  fputs("STATIC_LIBS = -LS:\\wgcce\\..\\arm-none-symbianelf\\lib -LS:\\wgcce\\..\\lib\\gcc\\arm-none-symbianelf\\3.4.3\r\n", out);
+                                  fputs("STATIC_LIBS = -LS:\\gcce-runtime\\arm-none-symbianelf\\lib -LS:\\gcce-runtime\\lib\\gcc\\arm-none-symbianelf\\3.4.3\r\n", out);
                                   fprintf(stderr, "N-PSX wrapper: STATIC_LIBS uses direct GCCE runtime alias\n");
                                   continue;
                               }
