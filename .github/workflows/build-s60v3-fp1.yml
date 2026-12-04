@@ -546,6 +546,18 @@ jobs:
           echo "GCCE C++ frontend source: $CC1PLUS_EXE"
           echo "GCCE C++ frontend beside driver: $GCC_BIN_DIR/cc1plus.exe"
 
+          # Diagnose target-runtime archives from the same GCCE installation.
+          echo "=== Inventaris library runtime GCCE ==="
+          find "$SDK_DIR" "$WINEPREFIX/drive_c/CSL Arm Toolchain" -type f \\
+            \( -iname "libsupc++.a" -o -iname "libstdc++.a" -o -iname "libgcc.a" \\) \\
+            -printf '%p | %s bytes\\n' 2>/dev/null | sort -u | head -n 160
+          echo "=== Resolusi library menurut GCCE ==="
+          wine "$GCC_EXE" -print-file-name=libsupc++.a 2>&1 || true
+          wine "$GCC_EXE" -print-file-name=libstdc++.a 2>&1 || true
+          wine "$GCC_EXE" -print-file-name=libgcc.a 2>&1 || true
+          echo "=== Direktori pencarian GCCE ==="
+          wine "$GCC_EXE" -print-search-dirs 2>&1 || true
+
           # Pastikan modul core Perl terlihat oleh tool Symbian yang berjalan melalui Wine.
           FINDBIN_PM=$(find "$SDK_DIR/strawberry-perl" -type f -iname "FindBin.pm" | head -n 1 || true)
           if [ -z "$FINDBIN_PM" ]; then
