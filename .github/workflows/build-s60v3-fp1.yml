@@ -883,10 +883,14 @@ jobs:
                   if (strncmp(p, "CHECKSOURCEUREL", 15) == 0) {
                       char *q = p + 15;
                       while (*q == ' ' || *q == '\t') q++;
-                      if (*q == ':' && (q[1] == '\r' || q[1] == '\n' || q[1] == 0)) {
-                          fputs("CHECKSOURCEUREL:\r\n", out);
-                          fprintf(stderr, "N-PSX wrapper: target CHECKSOURCEUREL dinormalisasi\n");
-                          continue;
+                      if (*q == ':') {
+                          q++;
+                          while (*q == ' ' || *q == '\t') q++;
+                          if (*q == '\r' || *q == '\n' || *q == 0) {
+                              fputs("CHECKSOURCEUREL:\r\n", out);
+                              fprintf(stderr, "N-PSX wrapper: target CHECKSOURCEUREL dinormalisasi\n");
+                              continue;
+                          }
                       }
                   }
                   /* makmake.pl corrupts GCCE INCDIR across two physical lines.
