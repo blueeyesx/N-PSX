@@ -303,6 +303,8 @@ jobs:
           grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | head -180 || true
           PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | head -1 | cut -d: -f1)"
           if [ -n "$PLAT_LIST_LINE" ]; then sed -n "$((PLAT_LIST_LINE-5)),$((PLAT_LIST_LINE+100))p" "$EPOC32/tools/bldmake.pl"; fi
+          echo "=== Plat_List implementation references ==="
+          grep -Rni --exclude="*.jar" --exclude="*.zip" --exclude="*.exe" "Plat_List\|SupportedPlats\|DefaultPlats" "$EPOC32/tools" "$EPOC32/perl" "$SDKROOT/CommonFileTools" 2>/dev/null | head -240 || true
           echo "=== All SDK platform registries ==="
           find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | head -160
           echo "=== GCCE plugin metadata ==="
