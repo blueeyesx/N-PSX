@@ -18,7 +18,7 @@ jobs:
   build-npsx:
     runs-on: ubuntu-22.04
     env:
-      WINEPREFIX: ${{ runner.temp }}/npsx-wine-prefix
+      WINEPREFIX: /home/runner/.wine-npsx
       WINEARCH: win32
     steps:
       - name: Checkout N-PSX
