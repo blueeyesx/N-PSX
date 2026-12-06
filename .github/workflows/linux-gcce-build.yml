@@ -1,4 +1,4 @@
-name: Linux GCCE 4.6.3 and S60 FP1 SDK inspection
+name: Linux GCCE 4.6.3 and S60 FP1 Build
 
 on:
   workflow_dispatch:
@@ -6,12 +6,16 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/linux-gcce-build.yml'
+      - 'group/**'
+      - 'src/**'
+      - 'inc/**'
+      - 'data/**'
 
 permissions:
   contents: read
 
 jobs:
-  toolchain-and-sdk:
+  build-npsx:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout N-PSX
@@ -57,10 +61,12 @@ jobs:
             unshield -d "$RUNNER_TEMP/s60sdk/extracted/nested" x "$CAB" || true
           done
 
-      - name: Download and verify OpenGL ES 1.1 plugin
+      - name: Download, verify, and merge OpenGL ES 1.1 plugin
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          set -euo pipefail
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
             -H "X-GitHub-Api-Version: 2022-11-28" --output opengles-plugin.zip \
@@ -77,42 +83,27 @@ jobs:
             done
           fi
 
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          PLUGIN_EPOC="$(find "$RUNNER_TEMP/s60plugin" -type d -iname 'Epoc32' -print -quit)"
+          test -n "$PLUGIN_EPOC"
+          cp -rn "$PLUGIN_EPOC/"* "$SDKROOT/Epoc32/"
+
       - name: Locate GCCE and SDK headers
         id: inspect
         shell: bash
         run: |
           set -e
           COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
-          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname e32std.h -print -quit)"
+          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname e32std.h -print -quit)"
+          GLES_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname gl.h -print -quit)"
           test -n "$COMPILER"
           test -n "$SDK_HEADER"
+          test -n "$GLES_HEADER"
           chmod +x "$COMPILER"
           "$COMPILER" --version
           echo "SDK header: $SDK_HEADER"
+          echo "GLES header: $GLES_HEADER"
           echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
-
-      - name: Inspect SDK Perl launcher and batch build entry
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
-          echo "=== SDK launcher module ==="
-          LAUNCHER="$(find "$SDKROOT" -iname tlaunch.pm -print -quit)"
-          test -n "$LAUNCHER"
-          sed -n '1,260p' "$LAUNCHER"
-          echo "=== bldmake batch entry ==="
-          for BAT in "$SDKROOT/Epoc32/tools/bldmake.bat" "$SDKROOT/CommonFileTools/tools/bldmake.bat"; do
-            if [ -f "$BAT" ]; then
-              echo "--- $BAT"
-              sed -n '1,220p' "$BAT"
-            fi
-          done
-          echo "=== bldmake.pl ==="
-          sed -n '1,120p' "$SDKROOT/CommonFileTools/tools/bldmake.pl"
-          echo "=== Perl module requirements ==="
-          grep -RniE 'use (Win32|File::|Cwd|E32env)|system\\(|callTool|EPOCROOT' "$SDKROOT/CommonFileTools/tools/tlaunch.pm" "$SDKROOT/Epoc32/tools/e32env.pm" "$SDKROOT/CommonFileTools/tools/bldmake.pl" | head -160 || true
-          echo "=== SDK Perl payload ==="
-          find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
       - name: Install legacy Windows Perl 5.6.1 for SDK launchers
         env:
@@ -127,26 +118,18 @@ jobs:
           echo "f318834c63babaf5fa794652098ff8609eb113b1d04ae9c7cea7f43051d4b000  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
           unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
-          echo "=== Perl 5.6.1 archive contents ==="
-          find "$RUNNER_TEMP/legacy-perl-installer" -maxdepth 3 -type f -printf '%p (%s bytes)\\n'
           MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
           INSTALLER="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.exe' -print -quit)"
           if [ -n "$MSI" ]; then
-            echo "Extracting MSI with msiextract (7-Zip cannot reliably unpack its embedded CAB)"
             msiextract --directory "$RUNNER_TEMP/legacy-perl" "$MSI"
           elif [ -n "$INSTALLER" ]; then
             7z x -y "-o$RUNNER_TEMP/legacy-perl" "$INSTALLER" || true
           fi
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
-          if [ -z "$PERL_EXE" ] && [ -n "$INSTALLER" ]; then
-            echo "Perl executable not directly extractable; testing installer help under Wine"
-            wine "$INSTALLER" /? || true
-          fi
           test -n "$PERL_EXE"
           wine "$PERL_EXE" -v
-          echo "Legacy Windows Perl is available under Wine: $PERL_EXE"
 
-      - name: Generate Symbian build files with bldmake, then compile
+      - name: Build N-PSX via bldmake and abld (Wine + Perl 5.6.1)
         shell: bash
         run: |
           set -euo pipefail
@@ -155,48 +138,66 @@ jobs:
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
-          test -f "$COMMON_TOOLS/bldmake.pl"
-          test -f "$EPOC_TOOLS/bldmake.bat"
-          test -f "$EPOC_TOOLS/abld.pl"
+          GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
+
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
-          WIN_GCCE="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit | xargs -r winepath -w)"
+          WIN_GCCE="$(winepath -w "$GCCE_BIN")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
-          EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
-          {
-            printf '@echo off\r\n'
-            printf 'set "EPOCROOT=%s\\\r\n' "$EPOCROOT_PATH"
-            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
-            printf 'cd /d "%s"\r\n' "$WIN_GROUP"
-            printf 'perl -S bldmake.pl bldfiles\r\n'
-          } > "$GITHUB_WORKSPACE/group/bldmake.bat"
-          {
-            printf '@echo off\r\n'
-            printf 'set "EPOCROOT=%s\\\r\n' "$EPOCROOT_PATH"
-            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
-            printf 'cd /d "%s"\r\n' "$WIN_GROUP"
-            printf 'perl -S abld.pl %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\r\n'
-          } > "$GITHUB_WORKSPACE/group/abld.bat"
-          echo "=== Run bldmake bldfiles to generate platform metadata ==="
-          wine cmd /c "$WIN_GROUP\\bldmake.bat"
-          echo "=== Compile N-PSX for GCCE UREL ==="
-          wine cmd /c "$WIN_GROUP\\abld.bat build gcce urel"
-          echo "=== Verify executable ==="
-          find "$SDKROOT/Epoc32/release" -type f -iname NPSX.exe -print
+          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
+
+          cat <<EOF > "$GITHUB_WORKSPACE/group/run_build.bat"
+          @echo off
+          set "EPOCROOT=${EPOCROOT_PATH}\\"
+          set "PERL5LIB=${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS}"
+          set "PATH=${WIN_PERL};${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS};${WIN_GCCE};%PATH%"
+          cd /d "${WIN_GROUP}"
+          perl -S bldmake.pl bldfiles
+          if errorlevel 1 exit /b 1
+          call abld.bat build gcce urel
+          EOF
+
+          sed -i 's/$/\r/' "$GITHUB_WORKSPACE/group/run_build.bat"
+
+          wine cmd /c "$WIN_GROUP\\run_build.bat"
+
+          echo "=== Build outputs ==="
+          find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
           test -f "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
 
-      - name: GCCE compiler smoke test
+      - name: Package SISX (if NPSX.exe compiled)
+        shell: bash
         run: |
-          cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
-          extern "C" int npsx_gcce_smoke_test() { return 463; }
-          EOF
-          "${{ steps.inspect.outputs.compiler }}" -c "$RUNNER_TEMP/gcce-smoke.cpp" -O2 -o "$RUNNER_TEMP/gcce-smoke.o"
-          file "$RUNNER_TEMP/gcce-smoke.o"
+          set -euo pipefail
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          EPOC_TOOLS="$SDKROOT/Epoc32/tools"
+          WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+          WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
+          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
 
-      - name: Explain packaging status
-        if: always()
-        run: |
-          echo "This workflow attempts Symbian source compilation using bldmake and ABLD."
-          echo "A SIS is not claimed or uploaded until source compilation, linking and packaging succeed."
+          if [ -f "$EPOC_TOOLS/makesis.exe" ] && [ -f "$GITHUB_WORKSPACE/group/NPSX.pkg" ]; then
+            cat <<EOF > "$GITHUB_WORKSPACE/group/run_pkg.bat"
+          @echo off
+          set "EPOCROOT=${EPOCROOT_PATH}\\"
+          set "PATH=${WIN_EPOC_TOOLS};%PATH%"
+          cd /d "${WIN_GROUP}"
+          makesis.exe NPSX.pkg NPSX.sis
+          EOF
+            sed -i 's/$/\r/' "$GITHUB_WORKSPACE/group/run_pkg.bat"
+            wine cmd /c "$WIN_GROUP\\run_pkg.bat"
+          fi
+
+      - name: Upload Build Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-PSX-S60v3-GCCE
+          path: |
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/release/gcce/urel/NPSX.exe
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/data/z/resource/apps/NPSX.rsc
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc
+            group/NPSX.sis
+          if-no-files-found: warn
