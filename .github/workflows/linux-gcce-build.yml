@@ -63,7 +63,7 @@ jobs:
             "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/826504400"
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  opengles-plugin.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60plugin"
-          unzip -q s60-gl-plugin.zip -d "$RUNNER_TEMP/s60plugin"
+          unzip -q opengles-plugin.zip -d "$RUNNER_TEMP/s60plugin"
 
       - name: Locate GCCE, SDK headers and Symbian build tools
         id: inspect
