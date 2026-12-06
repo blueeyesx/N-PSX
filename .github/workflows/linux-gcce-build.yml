@@ -346,7 +346,13 @@ jobs:
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
           cat "$GITHUB_WORKSPACE/group/bld.inf"
+          # Reset Wine after the legacy installer/compiler probes; stale wineserver RPC
+          # sessions can otherwise terminate cmd.exe before bldmake reports diagnostics.
+          wineserver -k || true
+          WINEDEBUG=-all wineboot -u
+          wineserver -w
           WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat"
+          wineserver -w || true
 
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
