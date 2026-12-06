@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
+          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools innoextract file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
 
       - name: Download and extract GCCE 3.4.3
         env:
@@ -40,13 +40,22 @@ jobs:
           echo "63a1a12f662a790162f505f34123149b449b9f851474f063fa98eb6943163d72  gcce343.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/gcce343"
           unzip -q gcce343.zip -d "$RUNNER_TEMP/gcce343"
-          find "$RUNNER_TEMP/gcce343" -type f -iname '*.exe' -print0 | while IFS= read -r -d '' INSTALLER; do
-            7z x -y "-o$RUNNER_TEMP/gcce343/extracted" "$INSTALLER" >/dev/null 2>&1 || true
-          done
-          GCCE_COMPILER="$(find "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
+          INSTALLER="$(find "$RUNNER_TEMP/gcce343" -maxdepth 2 -type f -iname '*.exe' -print -quit)"
+          test -n "$INSTALLER"
+          echo "Installer details:"
+          file "$INSTALLER"
+          7z l "$INSTALLER" | head -100 || true
+          # CodeSourcery's 2005-q1c executable is an installer, not the compiler binary.
+          mkdir -p "$RUNNER_TEMP/gcce343/installed"
+          innoextract --output-dir "$RUNNER_TEMP/gcce343/installed" "$INSTALLER" || true
+          7z x -y "-o$RUNNER_TEMP/gcce343/installed" "$INSTALLER" || true
+          # Also try a quiet Windows installation into the runner temp directory.
+          WIN_INSTALL_DIR="$(winepath -w "$RUNNER_TEMP/gcce343/installed")"
+          WINEDEBUG=-all wine "$INSTALLER" /S /D="$WIN_INSTALL_DIR" || true
+          GCCE_COMPILER="$(find "$RUNNER_TEMP/gcce343/installed" "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
           if [ -z "$GCCE_COMPILER" ]; then
-            echo "GCCE 3.4.3 compiler was not found in the release installer."
-            find "$RUNNER_TEMP/gcce343" -maxdepth 5 -type f | head -160
+            echo "GCCE installer did not expose compiler yet; extracted files:"
+            find "$RUNNER_TEMP/gcce343" -maxdepth 7 -type f | head -200
             exit 1
           fi
           GCCE_BIN="$(dirname "$GCCE_COMPILER")"
