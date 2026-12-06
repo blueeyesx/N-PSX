@@ -63,6 +63,15 @@ jobs:
               }
           }
 
+          static DWORD win_attrs(const char *posix_path) {
+              char winp[8192];
+              snprintf(winp, sizeof(winp), "Z:%s", posix_path);
+              for (char *p = winp; *p; ++p) {
+                  if (*p == '/') *p = '\\';
+              }
+              return GetFileAttributesA(winp);
+          }
+
           static void resolve_case_insensitive(char *path) {
               normalize_slashes(path);
               if (path[0] != '/') return;
@@ -82,14 +91,17 @@ jobs:
                       snprintf(next_exact, sizeof(next_exact), "%s/%s", cur, tok);
                   }
 
-                  if (GetFileAttributesA(next_exact) != INVALID_FILE_ATTRIBUTES) {
+                  if (win_attrs(next_exact) != INVALID_FILE_ATTRIBUTES) {
                       strcpy(cur, next_exact);
                   } else {
                       char pattern[8192];
                       if (strcmp(cur, "/") == 0) {
-                          snprintf(pattern, sizeof(pattern), "/*");
+                          snprintf(pattern, sizeof(pattern), "Z:\\*");
                       } else {
-                          snprintf(pattern, sizeof(pattern), "%s/*", cur);
+                          snprintf(pattern, sizeof(pattern), "Z:%s\\*", cur);
+                          for (char *p = pattern; *p; ++p) {
+                              if (*p == '/') *p = '\\';
+                          }
                       }
                       WIN32_FIND_DATAA ffd;
                       HANDLE hFind = FindFirstFileA(pattern, &ffd);
