@@ -56,11 +56,11 @@ jobs:
           SDK_INSTALLER_DIR="$(dirname "$SDK_INSTALLER")"
           for CAB in "$SDK_INSTALLER_DIR"/data*.cab; do
             [ -f "$CAB" ] || continue
-            unshield x -d "$RUNNER_TEMP/s60sdk/extracted" "$CAB"
+            unshield -d "$RUNNER_TEMP/s60sdk/extracted" x "$CAB"
           done
           # Some InstallShield layouts store the payload in nested cabinets.
           find "$RUNNER_TEMP/s60sdk/extracted" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
-            unshield x -d "$RUNNER_TEMP/s60sdk/extracted/nested" "$CAB" || true
+            unshield -d "$RUNNER_TEMP/s60sdk/extracted/nested" x "$CAB" || true
           done
 
       - name: Download and verify OpenGL ES 1.1 plugin
@@ -82,7 +82,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/s60plugin/extracted"
             7z x -y "-o$RUNNER_TEMP/s60plugin/extracted" "$PLUGIN_INSTALLER" || true
             find "$RUNNER_TEMP/s60plugin/extracted" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
-              unshield x -d "$RUNNER_TEMP/s60plugin/extracted/cabinet" "$CAB" || true
+              unshield -d "$RUNNER_TEMP/s60plugin/extracted/cabinet" x "$CAB" || true
             done
           fi
 
