@@ -125,19 +125,25 @@ jobs:
           echo "=== Perl ==="
           perl --version | head -3
 
-      - name: Generate Symbian build files with Perl bldmake
+      - name: Locate Perl modules and generate Symbian build files
         shell: bash
         run: |
           set -e
           export EPOCROOT="$RUNNER_TEMP/s60sdk/extracted/nested/"
           export PATH="$EPOCROOT/Epoc32/tools:$EPOCROOT/CommonFileTools/tools:$PATH"
-          echo "EPOCROOT=$EPOCROOT"
+          echo "=== E32env.pm locations ==="
+          find "$RUNNER_TEMP/s60sdk" -type f -iname 'E32env.pm' -print
+          echo "=== Perl modules near SDK tools ==="
+          find "$EPOCROOT" -type f \( -iname 'E32env.pm' -o -iname 'E32env.pm' -o -iname 'E32env*' \) -print | head -80
+          echo "=== bldmake Perl header ==="
+          sed -n '1,70p' "$EPOCROOT/Epoc32/tools/bldmake.pl"
+          echo "=== SDK tool root files ==="
+          find "$EPOCROOT/Epoc32/tools" -maxdepth 2 -type f -iname '*.pm' -print | head -80
           cd "$GITHUB_WORKSPACE/group"
           perl "$EPOCROOT/Epoc32/tools/bldmake.pl" bldfiles
           echo "=== generated build files ==="
           find . -maxdepth 2 -type f \( -iname 'abld.bat' -o -iname 'makefile' -o -iname 'makefile.*' \) -print
-          echo "=== generated abld script ==="
-          if [ -f abld.bat ]; then sed -n '1,100p' abld.bat; else echo "abld.bat not generated"; exit 1; fi
+          test -f abld.bat
 
       - name: GCCE compiler smoke test
         run: |
