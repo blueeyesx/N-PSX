@@ -164,11 +164,17 @@ jobs:
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           export WIN_PERL WIN_EPOC_TOOLS WIN_COMMON_TOOLS WIN_GCCE WIN_SDKROOT WIN_GROUP
-          # EPOCROOT is drive-less by SDK design; current drive is Z:.
+          # EPOCROOT must be rooted but drive-less, and end in one backslash.
           EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
-          wine cmd /c "set PATH=%WIN_PERL%;%WIN_EPOC_TOOLS%;%WIN_COMMON_TOOLS%;%WIN_GCCE%;%PATH% && set EPOCROOT=%EPOCROOT_PATH%\\ && cd /d %WIN_GROUP% && call %WIN_EPOC_TOOLS%\\bldmake.bat bldfiles"
-          echo "bldmake returned; generated files:"
-          find "$GITHUB_WORKSPACE/group" -maxdepth 3 -type f \( -iname 'makefile' -o -iname 'abld.bat' \) -print
+          echo "Using EPOCROOT=${EPOCROOT_PATH}\\"
+          wine cmd /c 'set "PATH=%WIN_PERL%;%WIN_EPOC_TOOLS%;%WIN_COMMON_TOOLS%;%WIN_GCCE%;%PATH%" && set "EPOCROOT=%EPOCROOT_PATH%\\" && echo EPOCROOT=%EPOCROOT% && cd /d %WIN_GROUP% && call %WIN_EPOC_TOOLS%\bldmake.bat bldfiles'
+          echo "bldmake generated files:"
+          find "$GITHUB_WORKSPACE/group" -maxdepth 3 -type f \( -iname makefile -o -iname abld.bat \) -print
+          ABLD="$(find "$GITHUB_WORKSPACE/group" -maxdepth 3 -type f -iname abld.bat -print -quit)"
+          if [ -z "$ABLD" ]; then
+            echo "::error::bldmake did not generate abld.bat"
+            exit 1
+          fi
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
