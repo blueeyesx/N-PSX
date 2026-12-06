@@ -296,6 +296,10 @@ jobs:
           grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
           echo "=== bldmake platform validation code ==="
           sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
+          echo "=== PlatformCheck sources ==="
+          grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | head -180 || true
+          echo "=== GCCE plugin metadata ==="
+          find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | head -180 || true; done
           echo "=== SDK GCCE plugin JAR contents ==="
           find "$EPOC32/kit/plugins" -type f -iname '*gcce*.jar' -print0 | while IFS= read -r -d '' JAR; do
             echo "--- $JAR"
