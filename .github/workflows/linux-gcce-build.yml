@@ -110,7 +110,7 @@ jobs:
           echo "=== bldmake.pl ==="
           sed -n '1,120p' "$SDKROOT/CommonFileTools/tools/bldmake.pl"
           echo "=== Perl module requirements ==="
-          grep -RniE 'use (Win32|File::|Cwd|E32env)|system\(|callTool|EPOCROOT' "$SDKROOT/CommonFileTools/tools/tlaunch.pm" "$SDKROOT/Epoc32/tools/e32env.pm" "$SDKROOT/CommonFileTools/tools/bldmake.pl" | head -160 || true
+          grep -RniE 'use (Win32|File::|Cwd|E32env)|system\\(|callTool|EPOCROOT' "$SDKROOT/CommonFileTools/tools/tlaunch.pm" "$SDKROOT/Epoc32/tools/e32env.pm" "$SDKROOT/CommonFileTools/tools/bldmake.pl" | head -160 || true
           echo "=== SDK Perl payload ==="
           find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
@@ -128,7 +128,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
           unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
           echo "=== Perl 5.6.1 archive contents ==="
-          find "$RUNNER_TEMP/legacy-perl-installer" -maxdepth 3 -type f -printf '%p (%s bytes)\n'
+          find "$RUNNER_TEMP/legacy-perl-installer" -maxdepth 3 -type f -printf '%p (%s bytes)\\n'
           MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
           INSTALLER="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.exe' -print -quit)"
           if [ -n "$MSI" ]; then
@@ -146,7 +146,7 @@ jobs:
           wine "$PERL_EXE" -v
           echo "Legacy Windows Perl is available under Wine: $PERL_EXE"
 
-      - name: Create abld.bat manually and bypass bldmake
+      - name: Generate Symbian build files with bldmake, then compile
         shell: bash
         run: |
           set -euo pipefail
@@ -155,8 +155,9 @@ jobs:
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
-          test -f "$COMMON_TOOLS/abld.pl"
-          test -f "$EPOC_TOOLS/make.exe" || true
+          test -f "$COMMON_TOOLS/bldmake.pl"
+          test -f "$EPOC_TOOLS/bldmake.bat"
+          test -f "$EPOC_TOOLS/abld.pl"
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
@@ -164,22 +165,30 @@ jobs:
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
-          # Write the batch file as a real file: this avoids CMD parsing problems
-          # with EPOCROOT's required trailing backslash.
           {
-            printf '@echo off\r\n'
-            printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
-            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
-            printf 'cd /d "%s"\r\n' "$WIN_GROUP"
-            printf 'perl -S abld.pl %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\r\n'
+            printf '@echo off\\r\\n'
+            printf 'set "EPOCROOT=%s\\\\"
+' "$EPOCROOT_PATH"
+            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\\r\\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
+            printf 'cd /d "%s"\\r\\n' "$WIN_GROUP"
+            printf 'perl -S bldmake.pl bldfiles\\r\\n'
+          } > "$GITHUB_WORKSPACE/group/bldmake.bat"
+          {
+            printf '@echo off\\r\\n'
+            printf 'set "EPOCROOT=%s\\\\"
+' "$EPOCROOT_PATH"
+            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\\r\\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
+            printf 'cd /d "%s"\\r\\n' "$WIN_GROUP"
+            printf 'perl -S abld.pl %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\\r\\n'
           } > "$GITHUB_WORKSPACE/group/abld.bat"
-          echo "=== Manually generated group/abld.bat ==="
-          cat "$GITHUB_WORKSPACE/group/abld.bat"
-          echo "=== Run SDK build frontend without bldmake ==="
+          echo "=== Run bldmake bldfiles to generate platform metadata ==="
+          wine cmd /c "$WIN_GROUP\\bldmake.bat"
+          echo "=== Compile N-PSX for GCCE UREL ==="
           wine cmd /c "$WIN_GROUP\\abld.bat build gcce urel"
-          echo "=== Build outputs ==="
-          find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \\( -iname NPSX.exe -o -iname '*.o' -o -iname '*.dll' \\) -print 2>/dev/null | head -100
+          echo "=== Verify executable ==="
+          find "$SDKROOT/Epoc32/release" -type f -iname NPSX.exe -print
           test -f "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
+
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
@@ -191,5 +200,5 @@ jobs:
       - name: Explain packaging status
         if: always()
         run: |
-          echo "This workflow inspects the SDK build launcher and validates GCCE."
+          echo "This workflow attempts Symbian source compilation using bldmake and ABLD."
           echo "A SIS is not claimed or uploaded until source compilation, linking and packaging succeed."
