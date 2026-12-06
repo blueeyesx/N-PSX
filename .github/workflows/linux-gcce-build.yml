@@ -294,16 +294,16 @@ jobs:
           echo "=== SDK platform registration diagnostics ==="
           find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | head -200
           grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
-echo "=== bldmake platform validation code ==="
-sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
-echo "=== SDK GCCE plugin JAR contents ==="
-find "$EPOC32/kit/plugins" -type f -iname '*gcce*.jar' -print0 | while IFS= read -r -d '' JAR; do
-  echo "--- $JAR"
-  unzip -l "$JAR" | head -120
-  unzip -p "$JAR" META-INF/MANIFEST.MF 2>/dev/null | head -100 || true
-done
-echo "=== Compilation config files ==="
-find "$EPOC32/tools/compilation_config" -maxdepth 2 -type f -printf '%P\\n' | sort
+          echo "=== bldmake platform validation code ==="
+          sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
+          echo "=== SDK GCCE plugin JAR contents ==="
+          find "$EPOC32/kit/plugins" -type f -iname '*gcce*.jar' -print0 | while IFS= read -r -d '' JAR; do
+            echo "--- $JAR"
+            unzip -l "$JAR" | head -120
+            unzip -p "$JAR" META-INF/MANIFEST.MF 2>/dev/null | head -100 || true
+          done
+          echo "=== Compilation config files ==="
+          find "$EPOC32/tools/compilation_config" -maxdepth 2 -type f -printf '%P\\n' | sort
           echo "=== GCCE compilation config ==="
           ls -la "$EPOC32/tools/compilation_config" || true
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
