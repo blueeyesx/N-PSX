@@ -50,7 +50,6 @@ jobs:
           echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60-sdk.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60sdk"
           unzip -q s60-sdk.zip -d "$RUNNER_TEMP/s60sdk"
-          # The SDK ZIP contains a Windows InstallShield installer, not the SDK tree.
           SDK_INSTALLER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname setup.exe -print -quit)"
           test -n "$SDK_INSTALLER"
           SDK_INSTALLER_DIR="$(dirname "$SDK_INSTALLER")"
@@ -58,7 +57,6 @@ jobs:
             [ -f "$CAB" ] || continue
             unshield -d "$RUNNER_TEMP/s60sdk/extracted" x "$CAB"
           done
-          # Some InstallShield layouts store the payload in nested cabinets.
           find "$RUNNER_TEMP/s60sdk/extracted" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
             unshield -d "$RUNNER_TEMP/s60sdk/extracted/nested" x "$CAB" || true
           done
@@ -76,7 +74,6 @@ jobs:
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  opengles-plugin.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60plugin"
           unzip -q opengles-plugin.zip -d "$RUNNER_TEMP/s60plugin"
-          # The OpenGL ES plugin archive also wraps a Windows installer.
           PLUGIN_INSTALLER="$(find "$RUNNER_TEMP/s60plugin" -type f -iname '*.exe' -print -quit)"
           if [ -n "$PLUGIN_INSTALLER" ]; then
             mkdir -p "$RUNNER_TEMP/s60plugin/extracted"
@@ -94,75 +91,33 @@ jobs:
           COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
           SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname e32std.h -print -quit)"
           MAKESIS="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'makesis.exe' -print -quit)"
-          ABLD="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'abld.bat' -print -quit)"
           RCOMP="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'rcomp.exe' -print -quit)"
-          test -n "$COMPILER" || { echo "GCCE compiler not found"; exit 1; }
-          if [ -z "$SDK_HEADER" ]; then
-            echo "SDK and plugin extracted file inventory (first 160 files):"
-            find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f | head -160
-            echo "SDK CAB inventory:"
-            find "$RUNNER_TEMP/s60sdk" -type f -iname '*.cab' -print
-            exit 1
-          fi
+          test -n "$COMPILER"
+          test -n "$SDK_HEADER"
           chmod +x "$COMPILER"
           echo "GCCE compiler: $COMPILER"
           "$COMPILER" --version
           echo "SDK header: $SDK_HEADER"
           echo "makesis.exe: ${MAKESIS:-NOT FOUND}"
-          echo "abld.bat: ${ABLD:-NOT FOUND}"
           echo "rcomp.exe: ${RCOMP:-NOT FOUND}"
           echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
 
-      - name: Inventory Symbian build and resource tools
-        shell: bash
-        run: |
-          echo "=== Symbian build tools ==="
-          find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname '*bldmake*' -o -type f -iname '*elf2e32*' -o -type f -iname 'makesis.exe' -o -type f -iname 'rcomp.exe' -o -type f -iname 'abld*' -o -type f -iname 'make.exe' -o -type f -iname 'bmconv*' -o -type f -iname 'uidcrc*' | sort
-          echo "=== SDK tool directories ==="
-          find "$RUNNER_TEMP/s60sdk" -type d | grep -Ei '/(tools|bin|gcce)$' | head -100 || true
-          echo "=== OpenGL ES plugin payload ==="
-          find "$RUNNER_TEMP/s60plugin" -type f | grep -Ei 'gles|opengl|libgles|[.]lib$|[.]dso$' | head -100 || true
-          echo "=== Perl ==="
-          perl --version | head -3
-
-      - name: Generate Symbian build files with SDK bldmake under Wine
+      - name: Inspect SDK Perl environment scripts
         shell: bash
         run: |
           set -euo pipefail
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
-          BLDMAKE="$SDKROOT/CommonFileTools/tools/bldmake.exe"
-          test -f "$BLDMAKE"
-          echo "=== SDK bldmake executable ==="
-          file "$BLDMAKE"
-          # Wine maps Z: to the Linux filesystem root. EPOCROOT must use a
-          # Windows path and end in a backslash for the original SDK tools.
-          export EPOCROOT="Z:\\$(printf '%s' "$SDKROOT" | sed 's#^/##; s#/#\\\\#g')\\\\"
-          echo "EPOCROOT=$EPOCROOT"
-          cd "$GITHUB_WORKSPACE/group"
-          WINEDEBUG=-all wine "$BLDMAKE" bldfiles
-          echo "=== generated build files ==="
-          find . -maxdepth 2 -type f \( -iname 'abld.bat' -o -iname 'makefile' -o -iname 'makefile.*' \) -print
-          test -f abld.bat
-
-      - name: Check bundled Windows Perl and Wine compatibility
-        shell: bash
-        run: |
-          echo "=== bundled Perl executables ==="
-          find "$RUNNER_TEMP/s60sdk" -type f \( -iname 'perl.exe' -o -iname 'perl5*.exe' \) -print | head -50
-          echo "=== SDK tool executable architecture ==="
-          file "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makesis.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/rcomp.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/elf2e32.exe"
-          echo "=== Wine runtime ==="
-          wine --version
-          echo "=== makesis under Wine (help/usage probe) ==="
-          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makesis.exe" 2>&1 || true
-          echo "=== rcomp under Wine (help/usage probe) ==="
-          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/rcomp.exe" 2>&1 || true
-          echo "=== elf2e32 under Wine (help/usage probe) ==="
-          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/elf2e32.exe" 2>&1 || true
-          echo "=== available SDK perl directories ==="
-          find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/perl" -maxdepth 3 -type f 2>/dev/null | head -80 || true
-          echo "=== Wine package availability ==="
-          apt-cache policy wine wine64 wine32 | head -60 || true
+          echo "=== E32env.pm candidates ==="
+          find "$SDKROOT" -iname E32env.pm -o -iname E32env.pm
+          E32ENV="$(find "$SDKROOT" -iname E32env.pm -print -quit)"
+          test -n "$E32ENV"
+          echo "=== E32env.pm relevant source ==="
+          grep -n -C 8 -E 'EPOCROOT|set ' "$E32ENV" || true
+          echo "=== bldmake.pl header and environment references ==="
+          BLDMAKE_PL="$SDKROOT/CommonFileTools/tools/bldmake.pl"
+          sed -n '1,180p' "$BLDMAKE_PL"
+          echo "=== SDK Perl runtime files ==="
+          find "$SDKROOT/Epoc32/tools/perl" -maxdepth 3 -type f | head -80 || true
 
       - name: GCCE compiler smoke test
         run: |
@@ -175,5 +130,5 @@ jobs:
       - name: Explain packaging status
         if: always()
         run: |
-          echo "This workflow validates the Linux GCCE compiler and S60 FP1 SDK inputs."
-          echo "A SIS is not claimed or uploaded until the Symbian build and packaging tools can run successfully on this Linux runner."
+          echo "This workflow currently inspects SDK Perl compatibility and validates the GCCE compiler."
+          echo "A SIS is not claimed or uploaded until source compilation, linking and packaging succeed."
