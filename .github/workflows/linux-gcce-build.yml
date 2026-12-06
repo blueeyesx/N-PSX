@@ -195,9 +195,17 @@ jobs:
           # legacy bldmake platform registry omits GCCE. Permit GCCE only
           # when the matching compiler configuration is actually installed.
           BLDMAKE="$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/bldmake.pl"
-          if grep -q 'unless (grep /\^\$Candidate\$/, @SupportedPlats)' "$BLDMAKE"; then
-            sed -i 's/unless (grep \/\^\$Candidate\$\/, @SupportedPlats) {/unless ($Candidate eq "GCCE" || grep \/^$Candidate$/, @SupportedPlats) {/' "$BLDMAKE"
-          fi
+          python3 - "$BLDMAKE" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'unless (grep /^$Candidate$/, @SupportedPlats) {'
+          new = 'unless ($Candidate eq "GCCE" || grep /^$Candidate$/, @SupportedPlats) {'
+          if old not in s:
+              raise SystemExit("Could not find bldmake platform validation expression")
+          p.write_text(s.replace(old, new, 1))
+          PY
           grep -n -C 2 'SupportedPlats' "$BLDMAKE" | head -30
           # ABLD lowercases source filenames in generated GCC makefiles.
           # Add temporary lowercase aliases on Linux without renaming tracked files.
