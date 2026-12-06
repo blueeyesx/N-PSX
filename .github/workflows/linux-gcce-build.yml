@@ -270,6 +270,10 @@ jobs:
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
           WIN_CYGWIN_GCC="$(winepath -w "$CYGWIN_GCC_BIN")"
           WIN_GCCE_BIN="$(winepath -w "$GCCE_BIN")"
+          # Symbian SDK's GCCE platform detection uses CC_INSTALL_PATH,
+          # not only PATH. Point it at the CodeSourcery toolchain root.
+          GCCE_ROOT="$(dirname "$GCCE_BIN")"
+          WIN_GCCE_ROOT="$(winepath -w "$GCCE_ROOT")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           EPOCROOT_PATH="${WIN_SDKROOT#?:}"
@@ -278,6 +282,7 @@ jobs:
             printf '@echo off\r\n'
             printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
             printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
+            printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
             printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'perl -S bldmake.pl bldfiles\r\n'
