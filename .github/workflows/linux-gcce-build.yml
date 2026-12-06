@@ -1,4 +1,4 @@
-name: Linux GCCE 4.6.3 and S60 FP1 Build
+name: Linux GCCE 3.4.3 and S60 FP1 Build
 
 on:
   workflow_dispatch:
@@ -27,222 +27,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
 
-      - name: Download and verify GCCE 4.6.3
+      - name: Download and extract GCCE 3.4.3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
-            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
-            -H "X-GitHub-Api-Version: 2022-11-28" --output gcce.tar.bz2 \
-            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/839656265"
-          echo "b341215df8732fc0d39054b6946efb30ba1eea806adfe8fe299290d6d7c0ac74  gcce.tar.bz2" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/gcce"
-          tar -xjf gcce.tar.bz2 -C "$RUNNER_TEMP/gcce"
-          find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-*' -exec chmod +x {} +
-
-      - name: Build Windows-to-Linux GCCE shim executables for Wine
         shell: bash
         run: |
           set -euo pipefail
-          GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
-          SHIM_DIR="$RUNNER_TEMP/gcce-win-shims"
-          mkdir -p "$SHIM_DIR"
-
-          cat <<'EOF' > "$RUNNER_TEMP/gcce_shim.c"
-          #include <windows.h>
-          #include <stdio.h>
-          #include <stdlib.h>
-          #include <string.h>
-
-          static void normalize_slashes(char *s) {
-              if ((s[0] == 'Z' || s[0] == 'z') && s[1] == ':') {
-                  memmove(s, s + 2, strlen(s + 2) + 1);
-              }
-              for (char *p = s; *p; ++p) {
-                  if (*p == '\\') *p = '/';
-              }
-          }
-
-          static DWORD win_attrs(const char *posix_path) {
-              char winp[8192];
-              snprintf(winp, sizeof(winp), "Z:%s", posix_path);
-              for (char *p = winp; *p; ++p) {
-                  if (*p == '/') *p = '\\';
-              }
-              return GetFileAttributesA(winp);
-          }
-
-          static void resolve_case_insensitive(char *path) {
-              normalize_slashes(path);
-              if (path[0] != '/') return;
-
-              char cur[8192] = "/";
-              char rem[8192];
-              strncpy(rem, path + 1, sizeof(rem) - 1);
-              rem[sizeof(rem) - 1] = '\0';
-
-              char *saveptr = NULL;
-              char *tok = strtok_r(rem, "/", &saveptr);
-              while (tok) {
-                  char next_exact[8192];
-                  if (strcmp(cur, "/") == 0) {
-                      snprintf(next_exact, sizeof(next_exact), "/%s", tok);
-                  } else {
-                      snprintf(next_exact, sizeof(next_exact), "%s/%s", cur, tok);
-                  }
-
-                  if (win_attrs(next_exact) != INVALID_FILE_ATTRIBUTES) {
-                      strcpy(cur, next_exact);
-                  } else {
-                      char pattern[8192];
-                      if (strcmp(cur, "/") == 0) {
-                          snprintf(pattern, sizeof(pattern), "Z:\\*");
-                      } else {
-                          snprintf(pattern, sizeof(pattern), "Z:%s\\*", cur);
-                          for (char *p = pattern; *p; ++p) {
-                              if (*p == '/') *p = '\\';
-                          }
-                      }
-                      WIN32_FIND_DATAA ffd;
-                      HANDLE hFind = FindFirstFileA(pattern, &ffd);
-                      int matched = 0;
-                      if (hFind != INVALID_HANDLE_VALUE) {
-                          do {
-                              if (_stricmp(ffd.cFileName, tok) == 0) {
-                                  if (strcmp(cur, "/") == 0) {
-                                      snprintf(cur, sizeof(cur), "/%s", ffd.cFileName);
-                                  } else {
-                                      snprintf(cur, sizeof(cur), "%s/%s", cur, ffd.cFileName);
-                                  }
-                                  matched = 1;
-                                  break;
-                              }
-                          } while (FindNextFileA(hFind, &ffd));
-                          FindClose(hFind);
-                      }
-                      if (!matched) {
-                          strcpy(cur, next_exact);
-                      }
-                  }
-                  tok = strtok_r(NULL, "/", &saveptr);
-              }
-              strcpy(path, cur);
-          }
-
-          static void fix_arg(char *arg) {
-              const char *prefixes[] = { "-I", "-L", "-o", "-MF", "-MT", "-MQ", "-include", "-imacros", "-isystem", "@" };
-              for (size_t k = 0; k < sizeof(prefixes) / sizeof(prefixes[0]); ++k) {
-                  size_t plen = strlen(prefixes[k]);
-                  if (strncmp(arg, prefixes[k], plen) == 0 && arg[plen] != '\0') {
-                      char p[8192];
-                      strncpy(p, arg + plen, sizeof(p) - 1);
-                      p[sizeof(p) - 1] = '\0';
-                      resolve_case_insensitive(p);
-                      snprintf(arg, 8192, "%s%s", prefixes[k], p);
-                      return;
-                  }
-              }
-              if (strncmp(arg, "-Wl,", 4) == 0) {
-                  char *p = arg + 4;
-                  if ((p[0] == 'Z' || p[0] == 'z') && p[1] == ':') {
-                      memmove(p, p + 2, strlen(p + 2) + 1);
-                  }
-                  for (char *c = p; *c; ++c) {
-                      if (*c == '\\') *c = '/';
-                  }
-                  return;
-              }
-              if (arg[0] != '-') {
-                  resolve_case_insensitive(arg);
-              }
-          }
-
-          int main(int argc, char **argv) {
-              char exe_path[MAX_PATH];
-              GetModuleFileNameA(NULL, exe_path, MAX_PATH);
-              char *base = strrchr(exe_path, '\\');
-              base = base ? base + 1 : exe_path;
-              char *dot = strrchr(base, '.');
-              if (dot) *dot = '\0';
-
-              const char *gcce_dir = getenv("LINUX_GCCE_BIN");
-              if (!gcce_dir) {
-                  fprintf(stderr, "LINUX_GCCE_BIN not set\n");
-                  return 1;
-              }
-
-              char target[MAX_PATH];
-              snprintf(target, sizeof(target), "%s/%s", gcce_dir, base);
-
-              size_t cap = 131072;
-              char *cmd = (char *)malloc(cap);
-              size_t len = snprintf(cmd, cap, "'%s'", target);
-
-              for (int i = 1; i < argc; ++i) {
-                  char arg[8192];
-                  strncpy(arg, argv[i], sizeof(arg) - 1);
-                  arg[sizeof(arg) - 1] = '\0';
-                  fix_arg(arg);
-
-                  len += snprintf(cmd + len, cap - len, " \"");
-                  for (const char *c = arg; *c; ++c) {
-                      if (*c == '"' || *c == '\\' || *c == '$' || *c == '`') {
-                          cmd[len++] = '\\';
-                      }
-                      cmd[len++] = *c;
-                  }
-                  cmd[len++] = '"';
-                  cmd[len] = '\0';
-              }
-
-              char *win_cmd = (char *)malloc(cap * 2);
-              size_t wlen = 0;
-              wlen += snprintf(win_cmd + wlen, cap * 2 - wlen, "Z:\\bin\\sh -c \"");
-              for (const char *c = cmd; *c; ++c) {
-                  if (*c == '"' || *c == '\\') win_cmd[wlen++] = '\\';
-                  win_cmd[wlen++] = *c;
-              }
-              win_cmd[wlen++] = '"';
-              win_cmd[wlen] = '\0';
-
-              STARTUPINFOA si;
-              PROCESS_INFORMATION pi;
-              ZeroMemory(&si, sizeof(si));
-              si.cb = sizeof(si);
-              ZeroMemory(&pi, sizeof(pi));
-
-              if (!CreateProcessA(NULL, win_cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
-                  fprintf(stderr, "CreateProcess failed (%lu): %s\n", GetLastError(), win_cmd);
-                  free(cmd);
-                  free(win_cmd);
-                  return 1;
-              }
-
-              WaitForSingleObject(pi.hProcess, INFINITE);
-              DWORD exit_code = 0;
-              GetExitCodeProcess(pi.hProcess, &exit_code);
-              CloseHandle(pi.hProcess);
-              CloseHandle(pi.hThread);
-              free(cmd);
-              free(win_cmd);
-              fflush(stdout);
-              fflush(stderr);
-              return (exit_code == STILL_ACTIVE) ? 0 : (int)exit_code;
-          }
-          EOF
-
-          i686-w64-mingw32-gcc -O2 "$RUNNER_TEMP/gcce_shim.c" -o "$RUNNER_TEMP/gcce_shim.exe"
-
-          for TOOL in "$GCCE_BIN"/arm-none-symbianelf-*; do
-            [ -f "$TOOL" ] || continue
-            NAME="$(basename "$TOOL")"
-            cp "$RUNNER_TEMP/gcce_shim.exe" "$SHIM_DIR/${NAME}.exe"
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output gcce343.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814821728"
+          echo "63a1a12f662a790162f505f34123149b449b9f851474f063fa98eb6943163d72  gcce343.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gcce343"
+          unzip -q gcce343.zip -d "$RUNNER_TEMP/gcce343"
+          find "$RUNNER_TEMP/gcce343" -type f -iname '*.exe' -print0 | while IFS= read -r -d '' INSTALLER; do
+            7z x -y "-o$RUNNER_TEMP/gcce343/extracted" "$INSTALLER" >/dev/null 2>&1 || true
           done
-
-          WINEDEBUG=-all wineboot --init || true
-          LIBGCC_OUT="$(WINEDEBUG=-all LINUX_GCCE_BIN="$GCCE_BIN" wine "$SHIM_DIR/arm-none-symbianelf-g++.exe" -print-libgcc-file-name | tr -d '\r')"
-          echo "Shim libgcc output: $LIBGCC_OUT"
-          test -n "$LIBGCC_OUT"
+          GCCE_COMPILER="$(find "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
+          if [ -z "$GCCE_COMPILER" ]; then
+            echo "GCCE 3.4.3 compiler was not found in the release installer."
+            find "$RUNNER_TEMP/gcce343" -maxdepth 5 -type f | head -160
+            exit 1
+          fi
+          GCCE_BIN="$(dirname "$GCCE_COMPILER")"
+          echo "GCCE_BIN=$GCCE_BIN" >> "$GITHUB_ENV"
+          WINEDEBUG=-all wine "$GCCE_COMPILER" --version
 
       - name: Download and verify S60 3rd FP1 SDK
         env:
@@ -306,18 +115,18 @@ jobs:
             fi
           fi
 
-      - name: Locate GCCE and SDK headers
+      - name: Locate GCCE 3.4.3 and SDK headers
         id: inspect
         shell: bash
         run: |
-          set -e
-          COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
+          set -euo pipefail
+          COMPILER="$(find "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
           SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname e32std.h -print -quit)"
           GLES_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname gl.h -print -quit)"
           test -n "$COMPILER"
           test -n "$SDK_HEADER"
           test -n "$GLES_HEADER"
-          "$COMPILER" --version
+          WINEDEBUG=-all wine "$COMPILER" --version
           echo "SDK header: $SDK_HEADER"
           echo "GLES header: $GLES_HEADER"
           echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
@@ -331,8 +140,8 @@ jobs:
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
             -H "X-GitHub-Api-Version: 2022-11-28" --output "$RUNNER_TEMP/legacy-perl-installer.zip" \
-            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/839966426"
-          echo "f318834c63babaf5fa794652098ff8609eb113b1d04ae9c7cea7f43051d4b000  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814775609"
+          echo "f4af5ed78b40b913717f1be849495e252db8550af6586619f613ffeaafb601b7  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
           unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
           MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
@@ -423,14 +232,13 @@ jobs:
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
           CYGWIN_GCC_BIN="$(find "$SDKROOT" -type d -ipath '*/gcc/bin' -print -quit)"
-          GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
-          SHIM_DIR="$RUNNER_TEMP/gcce-win-shims"
+          GCCE_BIN="$GCCE_BIN"
 
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
           WIN_CYGWIN_GCC="$(winepath -w "$CYGWIN_GCC_BIN")"
-          WIN_SHIM_DIR="$(winepath -w "$SHIM_DIR")"
+          WIN_GCCE_BIN="$(winepath -w "$GCCE_BIN")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           EPOCROOT_PATH="${WIN_SDKROOT#?:}"
@@ -438,9 +246,8 @@ jobs:
           {
             printf '@echo off\r\n'
             printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
-            printf 'set "LINUX_GCCE_BIN=%s"\r\n' "$GCCE_BIN"
             printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
-            printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_SHIM_DIR"
+            printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'perl -S bldmake.pl bldfiles\r\n'
             printf 'if errorlevel 1 exit /b 1\r\n'
