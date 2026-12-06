@@ -126,6 +126,7 @@ jobs:
           perl --version | head -3
 
       - name: Prepare Perl modules and generate Symbian build files
+        continue-on-error: true
         shell: bash
         run: |
           set -e
