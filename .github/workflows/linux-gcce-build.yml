@@ -298,7 +298,7 @@ jobs:
           ls -la "$EPOC32/tools/compilation_config" || true
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
-          cat "$GITHUB_WORKSPACE/group/BLD.INF"
+          cat "$GITHUB_WORKSPACE/group/bld.inf"
           WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat"
 
           echo "=== Build outputs ==="
