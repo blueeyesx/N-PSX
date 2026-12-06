@@ -125,6 +125,20 @@ jobs:
           echo "=== Perl ==="
           perl --version | head -3
 
+      - name: Generate Symbian build files with Perl bldmake
+        shell: bash
+        run: |
+          set -e
+          export EPOCROOT="$RUNNER_TEMP/s60sdk/extracted/nested/"
+          export PATH="$EPOCROOT/Epoc32/tools:$EPOCROOT/CommonFileTools/tools:$PATH"
+          echo "EPOCROOT=$EPOCROOT"
+          cd "$GITHUB_WORKSPACE/group"
+          perl "$EPOCROOT/Epoc32/tools/bldmake.pl" bldfiles
+          echo "=== generated build files ==="
+          find . -maxdepth 2 -type f \( -iname 'abld.bat' -o -iname 'makefile' -o -iname 'makefile.*' \) -print
+          echo "=== generated abld script ==="
+          if [ -f abld.bat ]; then sed -n '1,100p' abld.bat; else echo "abld.bat not generated"; exit 1; fi
+
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
