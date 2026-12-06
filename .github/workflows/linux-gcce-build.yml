@@ -401,12 +401,14 @@ jobs:
           # Symbian link scripts expect these core libraries under RELEASE/ARMV5/UREL.
           mkdir -p "$EPOC32/RELEASE/ARMV5/UREL"
           for LIB in EEXE.LIB usrt2_2.lib; do
-            LIB_SOURCE="$(find "$SDKROOT" -type f -iname "$LIB" -print -quit)"
-            if [ -n "$LIB_SOURCE" ]; then
+            # SDK archives may contain these libraries as symbolic links.
+            # Do not restrict the lookup to regular files.
+            LIB_SOURCE="$(find "$SDKROOT" -iname "$LIB" -print -quit)"
+            if [ -n "$LIB_SOURCE" ] && [ -e "$LIB_SOURCE" ]; then
               ln -sfn "$LIB_SOURCE" "$EPOC32/RELEASE/ARMV5/UREL/$LIB"
             else
               echo "Missing required SDK library: $LIB"
-              find "$SDKROOT" -type f \( -iname 'EEXE.LIB' -o -iname 'usrt2_2.lib' \) -print
+              find "$SDKROOT" -iname "$LIB" -print | head -80
               exit 1
             fi
           done
