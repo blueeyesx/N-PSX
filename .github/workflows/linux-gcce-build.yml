@@ -352,18 +352,30 @@ jobs:
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
           cat "$GITHUB_WORKSPACE/group/bld.inf"
-          # Reuse the isolated 32-bit Wine prefix initialized at job start.
-          # Capture cmd.exe output so failures are diagnosable without touching emulator sources.
+          # Verify that the isolated Wine prefix can launch cmd.exe before invoking
+          # the legacy Symbian build scripts. Keep all diagnostics outside emulator sources.
           set +e
-          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat" 2>&1 | tee "$RUNNER_TEMP/npsx-build-wine.log"
-          BUILD_STATUS=${PIPESTATUS[0]}
-          set -e
+          WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK" > "$RUNNER_TEMP/npsx-wine-smoke.log" 2>&1
+          WINE_SMOKE_STATUS=$?
+          cat "$RUNNER_TEMP/npsx-wine-smoke.log"
+          if [ "$WINE_SMOKE_STATUS" -ne 0 ]; then
+            echo "Wine cmd.exe smoke test failed with exit code $WINE_SMOKE_STATUS"
+            exit "$WINE_SMOKE_STATUS"
+          fi
+
+          echo "=== Launching Symbian build batch ==="
+          echo "WIN_GROUP=$WIN_GROUP"
+          echo "Batch file: $GITHUB_WORKSPACE/group/run_build.bat"
+          ls -l "$GITHUB_WORKSPACE/group/run_build.bat"
+          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat" > "$RUNNER_TEMP/npsx-build-wine.log" 2>&1
+          BUILD_STATUS=$?
+          cat "$RUNNER_TEMP/npsx-build-wine.log"
           wineserver -w || true
           if [ "$BUILD_STATUS" -ne 0 ]; then
             echo "Wine build command failed with exit code $BUILD_STATUS"
-            cat "$RUNNER_TEMP/npsx-build-wine.log"
             exit "$BUILD_STATUS"
           fi
+          set -e
 
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
