@@ -125,22 +125,26 @@ jobs:
           echo "=== Perl ==="
           perl --version | head -3
 
-      - name: Locate Perl modules and generate Symbian build files
+      - name: Prepare Perl modules and generate Symbian build files
         shell: bash
         run: |
           set -e
           export EPOCROOT="$RUNNER_TEMP/s60sdk/extracted/nested/"
-          export PATH="$EPOCROOT/Epoc32/tools:$EPOCROOT/CommonFileTools/tools:$PATH"
-          echo "=== E32env.pm locations ==="
-          find "$RUNNER_TEMP/s60sdk" -type f -iname 'E32env.pm' -print
-          echo "=== Perl modules near SDK tools ==="
-          find "$EPOCROOT" -type f \( -iname 'E32env.pm' -o -iname 'E32env.pm' -o -iname 'E32env*' \) -print | head -80
-          echo "=== bldmake Perl header ==="
-          sed -n '1,70p' "$EPOCROOT/Epoc32/tools/bldmake.pl"
-          echo "=== SDK tool root files ==="
-          find "$EPOCROOT/Epoc32/tools" -maxdepth 2 -type f -iname '*.pm' -print | head -80
+          TOOLS="$EPOCROOT/Epoc32/tools"
+          export PATH="$TOOLS:$EPOCROOT/CommonFileTools/tools:$PATH"
+          # The legacy SDK scripts assume Windows path and case-insensitive filesystems.
+          # Add Linux-visible module aliases and the native Perl module search path.
+          for MOD in E32env E32Plat Modload Output Pathutl E32Variant Armutl BPABIutl wrappermakefile CheckSource; do
+            if [ ! -f "$TOOLS/$MOD.pm" ]; then
+              FOUND="$(find "$TOOLS" -maxdepth 1 -type f -iname "$MOD.pm" -print -quit)"
+              if [ -n "$FOUND" ]; then cp "$FOUND" "$TOOLS/$MOD.pm"; fi
+            fi
+          done
+          export PERL5LIB="$TOOLS:$TOOLS/perllib:$EPOCROOT/CommonFileTools/tools"
+          echo "=== Perl modules ==="
+          ls "$TOOLS"/*.pm | head -80
           cd "$GITHUB_WORKSPACE/group"
-          perl "$EPOCROOT/Epoc32/tools/bldmake.pl" bldfiles
+          perl "$TOOLS/bldmake.pl" bldfiles
           echo "=== generated build files ==="
           find . -maxdepth 2 -type f \( -iname 'abld.bat' -o -iname 'makefile' -o -iname 'makefile.*' \) -print
           test -f abld.bat
