@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386
+          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
 
       - name: Download and verify GCCE 4.6.3
         env:
@@ -38,6 +38,142 @@ jobs:
           echo "b341215df8732fc0d39054b6946efb30ba1eea806adfe8fe299290d6d7c0ac74  gcce.tar.bz2" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/gcce"
           tar -xjf gcce.tar.bz2 -C "$RUNNER_TEMP/gcce"
+          find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-*' -exec chmod +x {} +
+
+      - name: Build Windows-to-Linux GCCE shim executables for Wine
+        shell: bash
+        run: |
+          set -euo pipefail
+          GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
+          SHIM_DIR="$RUNNER_TEMP/gcce-win-shims"
+          mkdir -p "$SHIM_DIR"
+
+          cat <<'EOF' > "$RUNNER_TEMP/gcce_shim.c"
+          #include <windows.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          static void fix_path(char *s) {
+              if ((s[0] == 'Z' || s[0] == 'z') && s[1] == ':') {
+                  memmove(s, s + 2, strlen(s + 2) + 1);
+              }
+              for (char *p = s; *p; ++p) {
+                  if (*p == '\\') *p = '/';
+              }
+          }
+
+          int main(int argc, char **argv) {
+              char exe_path[MAX_PATH];
+              GetModuleFileNameA(NULL, exe_path, MAX_PATH);
+              char *base = strrchr(exe_path, '\\');
+              base = base ? base + 1 : exe_path;
+              char *dot = strrchr(base, '.');
+              if (dot) *dot = '\0';
+
+              const char *gcce_dir = getenv("LINUX_GCCE_BIN");
+              if (!gcce_dir) {
+                  fprintf(stderr, "LINUX_GCCE_BIN not set\n");
+                  return 1;
+              }
+
+              char target[MAX_PATH];
+              snprintf(target, sizeof(target), "%s/%s", gcce_dir, base);
+
+              // Buat perintah shell Linux melalui winepath/start atau /bin/sh via wine
+              // Gunakan ntdll wine_get_unix_file_name jika tersedia, atau langsung /bin/sh
+              HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+              typedef char* (*wine_unix_fn)(LPCWSTR);
+              wine_unix_fn to_unix = ntdll ? (wine_unix_fn)GetProcAddress(ntdll, "wine_get_unix_file_name") : NULL;
+
+              size_t cap = 65536;
+              char *cmd = (char *)malloc(cap);
+              size_t len = snprintf(cmd, cap, "'%s'", target);
+
+              for (int i = 1; i < argc; ++i) {
+                  char arg[8192];
+                  strncpy(arg, argv[i], sizeof(arg) - 1);
+                  arg[sizeof(arg) - 1] = '\0';
+
+                  // Konversi -I\path atau -I"Z:\path" atau path biasa ke path Linux
+                  if (strncmp(arg, "-I", 2) == 0 && arg[2] != '\0') {
+                      char p[8192];
+                      strncpy(p, arg + 2, sizeof(p) - 1);
+                      p[sizeof(p) - 1] = '\0';
+                      fix_path(p);
+                      snprintf(arg, sizeof(arg), "-I%s", p);
+                  } else if (strncmp(arg, "-L", 2) == 0 && arg[2] != '\0') {
+                      char p[8192];
+                      strncpy(p, arg + 2, sizeof(p) - 1);
+                      p[sizeof(p) - 1] = '\0';
+                      fix_path(p);
+                      snprintf(arg, sizeof(arg), "-L%s", p);
+                  } else if (arg[0] == '@' && arg[1] != '\0') {
+                      char p[8192];
+                      strncpy(p, arg + 1, sizeof(p) - 1);
+                      p[sizeof(p) - 1] = '\0';
+                      fix_path(p);
+                      snprintf(arg, sizeof(arg), "@%s", p);
+                  } else if (arg[0] != '-') {
+                      fix_path(arg);
+                  }
+
+                  len += snprintf(cmd + len, cap - len, " \"");
+                  for (const char *c = arg; *c; ++c) {
+                      if (*c == '"' || *c == '\\' || *c == '$' || *c == '`') {
+                          cmd[len++] = '\\';
+                      }
+                      cmd[len++] = *c;
+                  }
+                  cmd[len++] = '"';
+                  cmd[len] = '\0';
+              }
+
+              // Eksekusi via /bin/sh di host Linux menggunakan CreateProcessA pada Z:\bin\sh
+              char sh_cmd[65536 + 64];
+              snprintf(sh_cmd, sizeof(sh_cmd), "Z:\\bin\\sh -c \"%s\"", cmd);
+              // Escape tanda kutip dalam sh_cmd untuk CreateProcess Windows
+              char win_cmd[131072];
+              size_t wlen = 0;
+              wlen += snprintf(win_cmd + wlen, sizeof(win_cmd) - wlen, "Z:\\bin\\sh -c \"");
+              for (const char *c = cmd; *c; ++c) {
+                  if (*c == '"' || *c == '\\') win_cmd[wlen++] = '\\';
+                  win_cmd[wlen++] = *c;
+              }
+              win_cmd[wlen++] = '"';
+              win_cmd[wlen] = '\0';
+
+              STARTUPINFOA si;
+              PROCESS_INFORMATION pi;
+              ZeroMemory(&si, sizeof(si));
+              si.cb = sizeof(si);
+              ZeroMemory(&pi, sizeof(pi));
+
+              if (!CreateProcessA(NULL, win_cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+                  fprintf(stderr, "CreateProcess failed (%lu): %s\n", GetLastError(), win_cmd);
+                  free(cmd);
+                  return 1;
+              }
+
+              WaitForSingleObject(pi.hProcess, INFINITE);
+              DWORD exit_code = 1;
+              GetExitCodeProcess(pi.hProcess, &exit_code);
+              CloseHandle(pi.hProcess);
+              CloseHandle(pi.hThread);
+              free(cmd);
+              return (int)exit_code;
+          }
+          EOF
+
+          i686-w64-mingw32-gcc -O2 "$RUNNER_TEMP/gcce_shim.c" -o "$RUNNER_TEMP/gcce_shim.exe"
+
+          for TOOL in "$GCCE_BIN"/arm-none-symbianelf-*; do
+            [ -f "$TOOL" ] || continue
+            NAME="$(basename "$TOOL")"
+            cp "$RUNNER_TEMP/gcce_shim.exe" "$SHIM_DIR/${NAME}.exe"
+          done
+
+          LINUX_GCCE_BIN="$GCCE_BIN" wine "$SHIM_DIR/arm-none-symbianelf-g++.exe" -print-libgcc-file-name
 
       - name: Download and verify S60 3rd FP1 SDK
         env:
@@ -112,7 +248,6 @@ jobs:
           test -n "$COMPILER"
           test -n "$SDK_HEADER"
           test -n "$GLES_HEADER"
-          chmod +x "$COMPILER"
           "$COMPILER" --version
           echo "SDK header: $SDK_HEADER"
           echo "GLES header: $GLES_HEADER"
@@ -153,12 +288,13 @@ jobs:
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
           CYGWIN_GCC_BIN="$(find "$SDKROOT" -type d -ipath '*/gcc/bin' -print -quit)"
           GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
+          SHIM_DIR="$RUNNER_TEMP/gcce-win-shims"
 
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
           WIN_CYGWIN_GCC="$(winepath -w "$CYGWIN_GCC_BIN")"
-          WIN_GCCE="$(winepath -w "$GCCE_BIN")"
+          WIN_SHIM_DIR="$(winepath -w "$SHIM_DIR")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           EPOCROOT_PATH="${WIN_SDKROOT#?:}"
@@ -166,8 +302,9 @@ jobs:
           {
             printf '@echo off\r\n'
             printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+            printf 'set "LINUX_GCCE_BIN=%s"\r\n' "$GCCE_BIN"
             printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
-            printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
+            printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_SHIM_DIR"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'perl -S bldmake.pl bldfiles\r\n'
             printf 'if errorlevel 1 exit /b 1\r\n'
