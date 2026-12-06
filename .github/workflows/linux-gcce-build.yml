@@ -115,11 +115,15 @@ jobs:
           find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
       - name: Install legacy Windows Perl 5.6.1 for SDK launchers
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          PERL_URL="https://github.com/blueeyesx/N-PSX/releases/download/gcce/Perl_5.6.1.635_Installer.zip"
-          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/legacy-perl-installer.zip" "$PERL_URL"
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output "$RUNNER_TEMP/legacy-perl-installer.zip" \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/839966426"
           echo "f318834c63babaf5fa794652098ff8609eb113b1d04ae9c7cea7f43051d4b000  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
           unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
