@@ -1,4 +1,4 @@
-name: Linux GCCE 4.6.3 and S60 FP1 SDK check
+name: Linux GCCE 4.6.3 and S60 FP1 SDK inspection
 
 on:
   workflow_dispatch:
@@ -51,7 +51,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/s60sdk"
           unzip -q s60-sdk.zip -d "$RUNNER_TEMP/s60sdk"
 
-      - name: Download and verify S60 FP1 OpenGL ES plugin
+      - name: Download and verify OpenGL ES 1.1 plugin
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -59,9 +59,9 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/octet-stream" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            --output s60-gl-plugin.zip \
-            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/830225991"
-          echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  s60-gl-plugin.zip" | sha256sum --check
+            --output opengles-plugin.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/826504400"
+          echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  s60-gl-plugin.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60plugin"
           unzip -q s60-gl-plugin.zip -d "$RUNNER_TEMP/s60plugin"
 
@@ -71,12 +71,18 @@ jobs:
         run: |
           set -e
           COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
-          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -name e32std.h -print -quit)"
+          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname e32std.h -print -quit)"
           MAKESIS="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'makesis.exe' -print -quit)"
           ABLD="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'abld.bat' -print -quit)"
           RCOMP="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'rcomp.exe' -print -quit)"
           test -n "$COMPILER" || { echo "GCCE compiler not found"; exit 1; }
-          test -n "$SDK_HEADER" || { echo "S60 SDK header e32std.h not found"; exit 1; }
+          if [ -z "$SDK_HEADER" ]; then
+            echo "SDK archive extracted file inventory (first 100 files):"
+            find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f | head -100
+            echo "SDK archive top-level entries:"
+            unzip -Z1 s60-sdk.zip | head -80
+            exit 1
+          fi
           chmod +x "$COMPILER"
           echo "GCCE compiler: $COMPILER"
           "$COMPILER" --version
