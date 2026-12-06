@@ -292,7 +292,7 @@ jobs:
           WIN_GCCE_ROOT="$(winepath -w "$GCCE_ROOT")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
-          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
+          EPOCROOT_PATH="$WIN_SDKROOT"
 
           {
             printf '@echo off\r\n'
