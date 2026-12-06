@@ -362,19 +362,25 @@ jobs:
           done
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
           EPOC32="$SDKROOT/Epoc32"
-          # The Linux-hosted GCCE compiler needs an exact-case alias for the SDK header.
-          GCCE_HEADER="$(find "$SDKROOT" -type f -iname 'gcce.h' -print -quit)"
-          if [ -n "$GCCE_HEADER" ]; then
+          # Symbian build metadata uses uppercase EPOC32 paths while the SDK archive
+          # extracts Epoc32. Provide a case-preserving alias on the Linux filesystem.
+          ln -sfn Epoc32 "$SDKROOT/EPOC32"
+          # The SDK ships this header as include/gcce/gcce.h (sometimes as a link).
+          GCCE_HEADER="$(find "$SDKROOT" \\( -type f -o -type l \\) -iname 'gcce.h' -print -quit)"
+          if [ -n "$GCCE_HEADER" ] && [ -f "$GCCE_HEADER" ]; then
             mkdir -p "$EPOC32/INCLUDE/GCCE"
             ln -sfn "$GCCE_HEADER" "$EPOC32/INCLUDE/GCCE/GCCE.h"
+            test -f "$EPOC32/INCLUDE/GCCE/GCCE.h"
           else
-            echo "GCCE.h was not found anywhere in the extracted SDK"
-            find "$SDKROOT" -type f -iname '*gcce*' -print | head -50
+            echo "GCCE header is missing or broken in the extracted SDK"
+            find "$SDKROOT" \\( -iname '*gcce*' -o -iname 'e32std.h' \\) -print | head -80
             exit 1
           fi
-          # ABLD places objects under this SDK build tree on the Linux runner.
+          # ABLD object and linker outputs use uppercase EPOC32 paths.
           mkdir -p "$EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
           mkdir -p "$EPOC32/RELEASE/GCCE/UREL"
+          test -d "$SDKROOT/EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
+          test -f "$SDKROOT/EPOC32/INCLUDE/GCCE/GCCE.h"
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
