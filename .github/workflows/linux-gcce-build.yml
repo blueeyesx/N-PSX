@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386
+          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386
 
       - name: Download and verify GCCE 4.6.3
         env:
@@ -145,7 +145,7 @@ jobs:
           echo "=== Perl modules ==="
           ls "$TOOLS"/*.pm | head -80
           echo "=== E32env environment validation ==="
-          sed -n '35,75p' "$TOOLS/E32env.pm"
+          sed -n '1,75p' "$TOOLS/E32env.pm"
           cd "$GITHUB_WORKSPACE/group"
           perl "$TOOLS/bldmake.pl" bldfiles
           echo "=== generated build files ==="
@@ -159,6 +159,14 @@ jobs:
           find "$RUNNER_TEMP/s60sdk" -type f \( -iname 'perl.exe' -o -iname 'perl5*.exe' \) -print | head -50
           echo "=== SDK tool executable architecture ==="
           file "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makesis.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/rcomp.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/elf2e32.exe"
+          echo "=== Wine runtime ==="
+          wine --version
+          echo "=== makesis under Wine (help/usage probe) ==="
+          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makesis.exe" 2>&1 || true
+          echo "=== rcomp under Wine (help/usage probe) ==="
+          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/rcomp.exe" 2>&1 || true
+          echo "=== elf2e32 under Wine (help/usage probe) ==="
+          WINEDEBUG=-all wine "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/elf2e32.exe" 2>&1 || true
           echo "=== available SDK perl directories ==="
           find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/perl" -maxdepth 3 -type f 2>/dev/null | head -80 || true
           echo "=== Wine package availability ==="
