@@ -17,6 +17,9 @@ permissions:
 jobs:
   build-npsx:
     runs-on: ubuntu-22.04
+    env:
+      WINEPREFIX: ${{ runner.temp }}/npsx-wine-prefix
+      WINEARCH: win32
     steps:
       - name: Checkout N-PSX
         uses: actions/checkout@v4
@@ -26,6 +29,9 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools innoextract file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
+          echo '=== Initialize isolated 32-bit Wine prefix ==='
+          WINEDEBUG=-all wineboot --init
+          wineserver -w
 
       - name: Download and extract GCCE 3.4.3
         env:
@@ -346,13 +352,18 @@ jobs:
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
           cat "$GITHUB_WORKSPACE/group/bld.inf"
-          # Reset Wine after the legacy installer/compiler probes; stale wineserver RPC
-          # sessions can otherwise terminate cmd.exe before bldmake reports diagnostics.
-          wineserver -k || true
-          WINEDEBUG=-all wineboot -u
-          wineserver -w
-          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat"
+          # Reuse the isolated 32-bit Wine prefix initialized at job start.
+          # Capture cmd.exe output so failures are diagnosable without touching emulator sources.
+          set +e
+          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat" 2>&1 | tee "$RUNNER_TEMP/npsx-build-wine.log"
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
           wineserver -w || true
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "Wine build command failed with exit code $BUILD_STATUS"
+            cat "$RUNNER_TEMP/npsx-build-wine.log"
+            exit "$BUILD_STATUS"
+          fi
 
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
