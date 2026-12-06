@@ -80,12 +80,6 @@ jobs:
               char target[MAX_PATH];
               snprintf(target, sizeof(target), "%s/%s", gcce_dir, base);
 
-              // Buat perintah shell Linux melalui winepath/start atau /bin/sh via wine
-              // Gunakan ntdll wine_get_unix_file_name jika tersedia, atau langsung /bin/sh
-              HMODULE ntdll = GetModuleHandleA("ntdll.dll");
-              typedef char* (*wine_unix_fn)(LPCWSTR);
-              wine_unix_fn to_unix = ntdll ? (wine_unix_fn)GetProcAddress(ntdll, "wine_get_unix_file_name") : NULL;
-
               size_t cap = 65536;
               char *cmd = (char *)malloc(cap);
               size_t len = snprintf(cmd, cap, "'%s'", target);
@@ -95,7 +89,6 @@ jobs:
                   strncpy(arg, argv[i], sizeof(arg) - 1);
                   arg[sizeof(arg) - 1] = '\0';
 
-                  // Konversi -I\path atau -I"Z:\path" atau path biasa ke path Linux
                   if (strncmp(arg, "-I", 2) == 0 && arg[2] != '\0') {
                       char p[8192];
                       strncpy(p, arg + 2, sizeof(p) - 1);
@@ -129,10 +122,6 @@ jobs:
                   cmd[len] = '\0';
               }
 
-              // Eksekusi via /bin/sh di host Linux menggunakan CreateProcessA pada Z:\bin\sh
-              char sh_cmd[65536 + 64];
-              snprintf(sh_cmd, sizeof(sh_cmd), "Z:\\bin\\sh -c \"%s\"", cmd);
-              // Escape tanda kutip dalam sh_cmd untuk CreateProcess Windows
               char win_cmd[131072];
               size_t wlen = 0;
               wlen += snprintf(win_cmd + wlen, sizeof(win_cmd) - wlen, "Z:\\bin\\sh -c \"");
@@ -156,12 +145,14 @@ jobs:
               }
 
               WaitForSingleObject(pi.hProcess, INFINITE);
-              DWORD exit_code = 1;
+              DWORD exit_code = 0;
               GetExitCodeProcess(pi.hProcess, &exit_code);
               CloseHandle(pi.hProcess);
               CloseHandle(pi.hThread);
               free(cmd);
-              return (int)exit_code;
+              fflush(stdout);
+              fflush(stderr);
+              return (exit_code == STILL_ACTIVE) ? 0 : (int)exit_code;
           }
           EOF
 
@@ -173,7 +164,10 @@ jobs:
             cp "$RUNNER_TEMP/gcce_shim.exe" "$SHIM_DIR/${NAME}.exe"
           done
 
-          LINUX_GCCE_BIN="$GCCE_BIN" wine "$SHIM_DIR/arm-none-symbianelf-g++.exe" -print-libgcc-file-name
+          WINEDEBUG=-all wineboot --init || true
+          LIBGCC_OUT="$(WINEDEBUG=-all LINUX_GCCE_BIN="$GCCE_BIN" wine "$SHIM_DIR/arm-none-symbianelf-g++.exe" -print-libgcc-file-name | tr -d '\r')"
+          echo "Shim libgcc output: $LIBGCC_OUT"
+          test -n "$LIBGCC_OUT"
 
       - name: Download and verify S60 3rd FP1 SDK
         env:
@@ -224,7 +218,7 @@ jobs:
           GL_H="$(find "$RUNNER_TEMP/s60plugin" -type f -iname 'gl.h' -print -quit)"
           if [ -z "$GL_H" ] && [ -n "$PLUGIN_INSTALLER" ]; then
             WIN_SDKROOT="$(winepath -w "$SDKROOT")"
-            wine "$PLUGIN_INSTALLER" /s /v"/qn TARGETDIR=\"$WIN_SDKROOT\"" || true
+            WINEDEBUG=-all wine "$PLUGIN_INSTALLER" /s /v"/qn TARGETDIR=\"$WIN_SDKROOT\"" || true
           else
             PLUGIN_EPOC="$(find "$RUNNER_TEMP/s60plugin" -type d -iname 'Epoc32' -print -quit)"
             if [ -n "$PLUGIN_EPOC" ]; then
@@ -275,7 +269,7 @@ jobs:
           fi
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           test -n "$PERL_EXE"
-          wine "$PERL_EXE" -v
+          WINEDEBUG=-all wine "$PERL_EXE" -v
 
       - name: Build N-PSX via bldmake and abld (Wine + Perl 5.6.1)
         shell: bash
@@ -311,7 +305,7 @@ jobs:
             printf 'call abld.bat build gcce urel\r\n'
           } > "$GITHUB_WORKSPACE/group/run_build.bat"
 
-          wine cmd /c "$WIN_GROUP\\run_build.bat"
+          WINEDEBUG=-all wine cmd /c "$WIN_GROUP\\run_build.bat"
 
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
@@ -336,7 +330,7 @@ jobs:
               printf 'cd /d "%s"\r\n' "$WIN_GROUP"
               printf 'makesis.exe NPSX.pkg NPSX.sis\r\n'
             } > "$GITHUB_WORKSPACE/group/run_pkg.bat"
-            wine cmd /c "$WIN_GROUP\\run_pkg.bat"
+            WINEDEBUG=-all wine cmd /c "$WIN_GROUP\\run_pkg.bat"
           fi
 
       - name: Upload Build Artifacts
