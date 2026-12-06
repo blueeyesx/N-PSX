@@ -114,6 +114,42 @@ jobs:
           echo "=== SDK Perl payload ==="
           find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
+      - name: Install Windows Perl for SDK launchers
+        shell: bash
+        run: |
+          set -euo pipefail
+          PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip"
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/strawberry-perl.zip" "$PERL_URL"
+          echo "6a081a811781c30aca51dbc036afd93092af91e3297901f02c17043795a10690  $RUNNER_TEMP/strawberry-perl.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/strawberry"
+          unzip -q "$RUNNER_TEMP/strawberry-perl.zip" -d "$RUNNER_TEMP/strawberry"
+          PERL_EXE="$(find "$RUNNER_TEMP/strawberry" -type f -iname perl.exe -print -quit)"
+          test -n "$PERL_EXE"
+          wine "$PERL_EXE" -v
+          echo "Windows Perl is available under Wine: $PERL_EXE"
+
+      - name: Try SDK bldmake with Windows Perl under Wine
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          PERL_EXE="$(find "$RUNNER_TEMP/strawberry" -type f -iname perl.exe -print -quit)"
+          PERL_BIN="$(dirname "$PERL_EXE")"
+          EPOC_TOOLS="$SDKROOT/Epoc32/tools"
+          COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
+          test -f "$EPOC_TOOLS/bldmake.bat"
+          test -f "$COMMON_TOOLS/bldmake.pl"
+          WIN_PERL="$(winepath -w "$PERL_BIN")"
+          WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
+          WIN_GCCE="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit | xargs -r winepath -w)"
+          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+          WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
+          export WIN_PERL WIN_EPOC_TOOLS WIN_COMMON_TOOLS WIN_GCCE WIN_SDKROOT WIN_GROUP
+          # EPOCROOT is drive-less by SDK design; current drive is Z:.
+          wine cmd /c "set PATH=%WIN_PERL%;%WIN_EPOC_TOOLS%;%WIN_COMMON_TOOLS%;%WIN_GCCE%;%PATH% && set EPOCROOT=\\${WIN_SDKROOT#Z:}\\ && cd /d %WIN_GROUP% && call %WIN_EPOC_TOOLS%\\bldmake.bat bldfiles"
+          echo "bldmake returned; generated files:"
+          find "$GITHUB_WORKSPACE/group" -maxdepth 3 -type f \( -iname 'makefile' -o -iname 'abld.bat' \) -print
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
