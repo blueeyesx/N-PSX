@@ -168,7 +168,7 @@ jobs:
           # with EPOCROOT's required trailing backslash.
           {
             printf '@echo off\r\n'
-            printf 'set "EPOCROOT=%s\\\\"\r\n' "$EPOCROOT_PATH"
+            printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
             printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'perl -S abld.pl %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\r\n'
@@ -176,7 +176,7 @@ jobs:
           echo "=== Manually generated group/abld.bat ==="
           cat "$GITHUB_WORKSPACE/group/abld.bat"
           echo "=== Run SDK build frontend without bldmake ==="
-          wine cmd /c "Z:\\\`$(winepath -w "$GITHUB_WORKSPACE/group")\\abld.bat build gcce urel"
+          wine cmd /c "$WIN_GROUP\\abld.bat build gcce urel"
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \\( -iname NPSX.exe -o -iname '*.o' -o -iname '*.dll' \\) -print 2>/dev/null | head -100
           test -f "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
