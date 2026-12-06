@@ -361,6 +361,20 @@ jobs:
             fi
           done
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          EPOC32="$SDKROOT/Epoc32"
+          # The Linux-hosted GCCE compiler needs an exact-case alias for the SDK header.
+          GCCE_HEADER="$(find "$SDKROOT" -type f -iname 'gcce.h' -print -quit)"
+          if [ -n "$GCCE_HEADER" ]; then
+            mkdir -p "$EPOC32/INCLUDE/GCCE"
+            ln -sfn "$GCCE_HEADER" "$EPOC32/INCLUDE/GCCE/GCCE.h"
+          else
+            echo "GCCE.h was not found anywhere in the extracted SDK"
+            find "$SDKROOT" -type f -iname '*gcce*' -print | head -50
+            exit 1
+          fi
+          # ABLD places objects under this SDK build tree on the Linux runner.
+          mkdir -p "$EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
+          mkdir -p "$EPOC32/RELEASE/GCCE/UREL"
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
