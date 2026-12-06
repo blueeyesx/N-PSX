@@ -24,28 +24,43 @@ jobs:
           sudo apt-get install -y curl ca-certificates bzip2 unzip file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386
 
       - name: Download and verify GCCE 4.6.3
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             --output gcce.tar.bz2 \
-            "https://github.com/blueeyesx/N-PSX/releases/download/gcce/arm-2012.03-42-arm-none-symbianelf-i686-pc-linux-gnu.tar.bz2"
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/839656265"
           echo "b341215df8732fc0d39054b6946efb30ba1eea806adfe8fe299290d6d7c0ac74  gcce.tar.bz2" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/gcce"
           tar -xjf gcce.tar.bz2 -C "$RUNNER_TEMP/gcce"
 
       - name: Download and verify S60 3rd FP1 SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             --output s60-sdk.zip \
-            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/s60v3.1_SDK.Symbian.9.2.OS.v3.1.0.1.FP1.zip"
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814764336"
           echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60-sdk.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60sdk"
           unzip -q s60-sdk.zip -d "$RUNNER_TEMP/s60sdk"
 
       - name: Download and verify S60 FP1 OpenGL ES plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             --output s60-gl-plugin.zip \
-            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/S60v3.FP1.plugin.zip"
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/830225991"
           echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  s60-gl-plugin.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60plugin"
           unzip -q s60-gl-plugin.zip -d "$RUNNER_TEMP/s60plugin"
