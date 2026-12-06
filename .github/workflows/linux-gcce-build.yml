@@ -301,6 +301,10 @@ jobs:
           grep -n -C 12 "\@SupportedPlats" "$EPOC32/tools/bldmake.pl" || true
           echo "=== PlatformCheck sources ==="
           grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | head -180 || true
+          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | head -1 | cut -d: -f1)"
+          if [ -n "$PLAT_LIST_LINE" ]; then sed -n "$((PLAT_LIST_LINE-5)),$((PLAT_LIST_LINE+100))p" "$EPOC32/tools/bldmake.pl"; fi
+          echo "=== All SDK platform registries ==="
+          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | head -160
           echo "=== GCCE plugin metadata ==="
           find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | head -180 || true; done
           echo "=== SDK GCCE plugin JAR contents ==="
