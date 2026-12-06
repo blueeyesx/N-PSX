@@ -166,7 +166,7 @@ jobs:
           export WIN_PERL WIN_EPOC_TOOLS WIN_COMMON_TOOLS WIN_GCCE WIN_SDKROOT WIN_GROUP
           # Pass concrete Wine paths; Bash-exported PATH is not the Windows cmd PATH.
           EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
-          CMDLINE="set PATH=${WIN_PERL};${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS};${WIN_GCCE};%PATH% && set EPOCROOT=${EPOCROOT_PATH}\\ && echo EPOCROOT is configured && cd /d ${WIN_GROUP} && call ${WIN_EPOC_TOOLS}\\bldmake.bat bldfiles"
+          CMDLINE="set PATH=${WIN_PERL};${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS};${WIN_GCCE};%PATH% && set \"EPOCROOT=${EPOCROOT_PATH}\\\" && echo EPOCROOT=%EPOCROOT% && cd /d ${WIN_GROUP} && call ${WIN_EPOC_TOOLS}\\\\bldmake.bat bldfiles"
           echo "Running Windows command: $CMDLINE"
           wine cmd /c "$CMDLINE"
           echo "bldmake generated files:"
