@@ -379,8 +379,38 @@ jobs:
           # ABLD object and linker outputs use uppercase EPOC32 paths.
           mkdir -p "$EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
           mkdir -p "$EPOC32/RELEASE/GCCE/UREL"
+
+          # GCCE.h references this OS variant header. SDK archives can preserve
+          # mixed-case filenames/directories, while GCCE's Linux compiler is case-sensitive.
+          VARIANT_HEADER="$(find "$SDKROOT" -type f -iname 'symbian_os_v9.2.hrh' -print -quit)"
+          if [ -n "$VARIANT_HEADER" ]; then
+            mkdir -p "$EPOC32/INCLUDE/VARIANT"
+            ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/VARIANT/symbian_os_v9.2.hrh"
+            ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/symbian_os_v9.2.hrh"
+          else
+            echo "Missing Symbian OS 9.2 variant header in SDK"
+            find "$SDKROOT" -type f -iname '*.hrh' -print | head -100
+            exit 1
+          fi
+
+          # Symbian link scripts expect these core libraries under RELEASE/ARMV5/UREL.
+          mkdir -p "$EPOC32/RELEASE/ARMV5/UREL"
+          for LIB in EEXE.LIB usrt2_2.lib; do
+            LIB_SOURCE="$(find "$SDKROOT" -type f -iname "$LIB" -print -quit)"
+            if [ -n "$LIB_SOURCE" ]; then
+              ln -sfn "$LIB_SOURCE" "$EPOC32/RELEASE/ARMV5/UREL/$LIB"
+            else
+              echo "Missing required SDK library: $LIB"
+              find "$SDKROOT" -type f \( -iname 'EEXE.LIB' -o -iname 'usrt2_2.lib' \) -print
+              exit 1
+            fi
+          done
+
           test -d "$SDKROOT/EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
           test -f "$SDKROOT/EPOC32/INCLUDE/GCCE/GCCE.h"
+          test -f "$SDKROOT/EPOC32/INCLUDE/VARIANT/symbian_os_v9.2.hrh"
+          test -f "$SDKROOT/EPOC32/RELEASE/ARMV5/UREL/EEXE.LIB"
+          test -f "$SDKROOT/EPOC32/RELEASE/ARMV5/UREL/usrt2_2.lib"
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
