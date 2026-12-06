@@ -296,6 +296,9 @@ jobs:
           grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
           echo "=== bldmake platform validation code ==="
           sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
+          echo "=== Supported platform registry ==="
+          grep -Rni --include="*.pl" --include="*.pm" --include="*.ini" --include="*.txt" --include="*.xml" "SupportedPlats" "$EPOC32" "$SDKROOT/CommonFileTools" 2>/dev/null | head -180 || true
+          grep -n -C 12 "\@SupportedPlats" "$EPOC32/tools/bldmake.pl" || true
           echo "=== PlatformCheck sources ==="
           grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | head -180 || true
           echo "=== GCCE plugin metadata ==="
