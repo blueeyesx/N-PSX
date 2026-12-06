@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386
+          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386
 
       - name: Download and verify GCCE 4.6.3
         env:
@@ -132,7 +132,8 @@ jobs:
           MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
           INSTALLER="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.exe' -print -quit)"
           if [ -n "$MSI" ]; then
-            7z x -y "-o$RUNNER_TEMP/legacy-perl" "$MSI"
+            echo "Extracting MSI with msiextract (7-Zip cannot reliably unpack its embedded CAB)"
+            msiextract --directory "$RUNNER_TEMP/legacy-perl" "$MSI"
           elif [ -n "$INSTALLER" ]; then
             7z x -y "-o$RUNNER_TEMP/legacy-perl" "$INSTALLER" || true
           fi
