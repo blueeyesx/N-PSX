@@ -151,11 +151,13 @@ jobs:
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
+          CYGWIN_GCC_BIN="$(find "$SDKROOT" -type d -ipath '*/gcc/bin' -print -quit)"
           GCCE_BIN="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit)"
 
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
           WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
+          WIN_CYGWIN_GCC="$(winepath -w "$CYGWIN_GCC_BIN")"
           WIN_GCCE="$(winepath -w "$GCCE_BIN")"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
@@ -165,7 +167,7 @@ jobs:
             printf '@echo off\r\n'
             printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
             printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
-            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
+            printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'perl -S bldmake.pl bldfiles\r\n'
             printf 'if errorlevel 1 exit /b 1\r\n'
