@@ -54,12 +54,94 @@ jobs:
           #include <stdlib.h>
           #include <string.h>
 
-          static void fix_path(char *s) {
+          static void normalize_slashes(char *s) {
               if ((s[0] == 'Z' || s[0] == 'z') && s[1] == ':') {
                   memmove(s, s + 2, strlen(s + 2) + 1);
               }
               for (char *p = s; *p; ++p) {
                   if (*p == '\\') *p = '/';
+              }
+          }
+
+          static void resolve_case_insensitive(char *path) {
+              normalize_slashes(path);
+              if (path[0] != '/') return;
+
+              char cur[8192] = "/";
+              char rem[8192];
+              strncpy(rem, path + 1, sizeof(rem) - 1);
+              rem[sizeof(rem) - 1] = '\0';
+
+              char *saveptr = NULL;
+              char *tok = strtok_r(rem, "/", &saveptr);
+              while (tok) {
+                  char next_exact[8192];
+                  if (strcmp(cur, "/") == 0) {
+                      snprintf(next_exact, sizeof(next_exact), "/%s", tok);
+                  } else {
+                      snprintf(next_exact, sizeof(next_exact), "%s/%s", cur, tok);
+                  }
+
+                  if (GetFileAttributesA(next_exact) != INVALID_FILE_ATTRIBUTES) {
+                      strcpy(cur, next_exact);
+                  } else {
+                      char pattern[8192];
+                      if (strcmp(cur, "/") == 0) {
+                          snprintf(pattern, sizeof(pattern), "/*");
+                      } else {
+                          snprintf(pattern, sizeof(pattern), "%s/*", cur);
+                      }
+                      WIN32_FIND_DATAA ffd;
+                      HANDLE hFind = FindFirstFileA(pattern, &ffd);
+                      int matched = 0;
+                      if (hFind != INVALID_HANDLE_VALUE) {
+                          do {
+                              if (_stricmp(ffd.cFileName, tok) == 0) {
+                                  if (strcmp(cur, "/") == 0) {
+                                      snprintf(cur, sizeof(cur), "/%s", ffd.cFileName);
+                                  } else {
+                                      snprintf(cur, sizeof(cur), "%s/%s", cur, ffd.cFileName);
+                                  }
+                                  matched = 1;
+                                  break;
+                              }
+                          } while (FindNextFileA(hFind, &ffd));
+                          FindClose(hFind);
+                      }
+                      if (!matched) {
+                          strcpy(cur, next_exact);
+                      }
+                  }
+                  tok = strtok_r(NULL, "/", &saveptr);
+              }
+              strcpy(path, cur);
+          }
+
+          static void fix_arg(char *arg) {
+              const char *prefixes[] = { "-I", "-L", "-o", "-MF", "-MT", "-MQ", "-include", "-imacros", "-isystem", "@" };
+              for (size_t k = 0; k < sizeof(prefixes) / sizeof(prefixes[0]); ++k) {
+                  size_t plen = strlen(prefixes[k]);
+                  if (strncmp(arg, prefixes[k], plen) == 0 && arg[plen] != '\0') {
+                      char p[8192];
+                      strncpy(p, arg + plen, sizeof(p) - 1);
+                      p[sizeof(p) - 1] = '\0';
+                      resolve_case_insensitive(p);
+                      snprintf(arg, 8192, "%s%s", prefixes[k], p);
+                      return;
+                  }
+              }
+              if (strncmp(arg, "-Wl,", 4) == 0) {
+                  char *p = arg + 4;
+                  if ((p[0] == 'Z' || p[0] == 'z') && p[1] == ':') {
+                      memmove(p, p + 2, strlen(p + 2) + 1);
+                  }
+                  for (char *c = p; *c; ++c) {
+                      if (*c == '\\') *c = '/';
+                  }
+                  return;
+              }
+              if (arg[0] != '-') {
+                  resolve_case_insensitive(arg);
               }
           }
 
@@ -80,7 +162,7 @@ jobs:
               char target[MAX_PATH];
               snprintf(target, sizeof(target), "%s/%s", gcce_dir, base);
 
-              size_t cap = 65536;
+              size_t cap = 131072;
               char *cmd = (char *)malloc(cap);
               size_t len = snprintf(cmd, cap, "'%s'", target);
 
@@ -88,28 +170,7 @@ jobs:
                   char arg[8192];
                   strncpy(arg, argv[i], sizeof(arg) - 1);
                   arg[sizeof(arg) - 1] = '\0';
-
-                  if (strncmp(arg, "-I", 2) == 0 && arg[2] != '\0') {
-                      char p[8192];
-                      strncpy(p, arg + 2, sizeof(p) - 1);
-                      p[sizeof(p) - 1] = '\0';
-                      fix_path(p);
-                      snprintf(arg, sizeof(arg), "-I%s", p);
-                  } else if (strncmp(arg, "-L", 2) == 0 && arg[2] != '\0') {
-                      char p[8192];
-                      strncpy(p, arg + 2, sizeof(p) - 1);
-                      p[sizeof(p) - 1] = '\0';
-                      fix_path(p);
-                      snprintf(arg, sizeof(arg), "-L%s", p);
-                  } else if (arg[0] == '@' && arg[1] != '\0') {
-                      char p[8192];
-                      strncpy(p, arg + 1, sizeof(p) - 1);
-                      p[sizeof(p) - 1] = '\0';
-                      fix_path(p);
-                      snprintf(arg, sizeof(arg), "@%s", p);
-                  } else if (arg[0] != '-') {
-                      fix_path(arg);
-                  }
+                  fix_arg(arg);
 
                   len += snprintf(cmd + len, cap - len, " \"");
                   for (const char *c = arg; *c; ++c) {
@@ -122,9 +183,9 @@ jobs:
                   cmd[len] = '\0';
               }
 
-              char win_cmd[131072];
+              char *win_cmd = (char *)malloc(cap * 2);
               size_t wlen = 0;
-              wlen += snprintf(win_cmd + wlen, sizeof(win_cmd) - wlen, "Z:\\bin\\sh -c \"");
+              wlen += snprintf(win_cmd + wlen, cap * 2 - wlen, "Z:\\bin\\sh -c \"");
               for (const char *c = cmd; *c; ++c) {
                   if (*c == '"' || *c == '\\') win_cmd[wlen++] = '\\';
                   win_cmd[wlen++] = *c;
@@ -141,6 +202,7 @@ jobs:
               if (!CreateProcessA(NULL, win_cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
                   fprintf(stderr, "CreateProcess failed (%lu): %s\n", GetLastError(), win_cmd);
                   free(cmd);
+                  free(win_cmd);
                   return 1;
               }
 
@@ -150,6 +212,7 @@ jobs:
               CloseHandle(pi.hProcess);
               CloseHandle(pi.hThread);
               free(cmd);
+              free(win_cmd);
               fflush(stdout);
               fflush(stderr);
               return (exit_code == STILL_ACTIVE) ? 0 : (int)exit_code;
