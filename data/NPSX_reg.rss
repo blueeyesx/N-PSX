@@ -1,5 +1,4 @@
 #include <appinfo.rh>
-#include <NPSX.rsg>
 UID2 KUidAppRegistrationResourceFile
 UID3 0xE0A1B2C3
 RESOURCE APP_REGISTRATION_INFO
