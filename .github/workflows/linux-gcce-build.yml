@@ -299,7 +299,7 @@ jobs:
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
           cat "$GITHUB_WORKSPACE/group/BLD.INF"
-          WINEDEBUG=-all wine cmd /c "$WIN_GROUP\\run_build.bat"
+          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat"
 
           echo "=== Build outputs ==="
           find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
@@ -324,7 +324,7 @@ jobs:
               printf 'cd /d "%s"\r\n' "$WIN_GROUP"
               printf 'makesis.exe NPSX.pkg NPSX.sis\r\n'
             } > "$GITHUB_WORKSPACE/group/run_pkg.bat"
-            WINEDEBUG=-all wine cmd /c "$WIN_GROUP\\run_pkg.bat"
+            WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_pkg.bat"
           fi
 
       - name: Upload Build Artifacts
