@@ -1,4 +1,4 @@
 PRJ_PLATFORMS
-default armv5 gcce
+DEFAULT
 PRJ_MMPFILES
 NPSX.mmp
