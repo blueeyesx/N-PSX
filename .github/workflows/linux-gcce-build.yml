@@ -113,6 +113,30 @@ jobs:
           echo "rcomp.exe: ${RCOMP:-NOT FOUND}"
           echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
 
+      - name: Inventory Symbian build and resource tools
+        shell: bash
+        run: |
+          echo "=== Symbian build tools ==="
+          find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f \\( -iname '*bldmake*' -o -iname '*elf2e32*' -o -iname 'makesis.exe' -o -iname 'rcomp.exe' -o -iname 'abld*' -o -iname 'make.exe' -o -iname 'makefile' -o -iname 'bmconv*' -o -iname 'uidcrc*' \\) -print | sort
+          echo "=== SDK tool directories ==="
+          find "$RUNNER_TEMP/s60sdk" -type d \\( -iname tools -o -iname bin -o -iname gcce \\) -print | head -100
+          echo "=== OpenGL ES plugin payload ==="
+          find "$RUNNER_TEMP/s60plugin" -type f | grep -Ei 'gles|opengl|libgles|\.lib$|\.dso        run: |
+          cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
+          extern "C" int npsx_gcce_smoke_test() { return 463; }
+          EOF
+          "${{ steps.inspect.outputs.compiler }}" -c "$RUNNER_TEMP/gcce-smoke.cpp" -O2 -o "$RUNNER_TEMP/gcce-smoke.o"
+          file "$RUNNER_TEMP/gcce-smoke.o"
+
+      - name: Explain packaging status
+        if: always()
+        run: |
+          echo "This workflow validates the Linux GCCE compiler and S60 FP1 SDK inputs."
+          echo "A SIS is not claimed or uploaded until the Symbian build and packaging tools can run successfully on this Linux runner."
+ | head -100 || true
+          echo "=== Perl ==="
+          perl --version | head -3
+
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
