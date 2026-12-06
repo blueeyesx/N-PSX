@@ -114,13 +114,13 @@ jobs:
           echo "=== SDK Perl payload ==="
           find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
-      - name: Install Windows Perl for SDK launchers
+      - name: Install 32-bit Windows Perl for SDK launchers
         shell: bash
         run: |
           set -euo pipefail
-          PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip"
+          PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_5382_32bit/strawberry-perl-5.38.2.1-32bit-portable.zip"
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/strawberry-perl.zip" "$PERL_URL"
-          echo "6a081a811781c30aca51dbc036afd93092af91e3297901f02c17043795a10690  $RUNNER_TEMP/strawberry-perl.zip" | sha256sum --check
+          echo "c09a06d1e10e81a70b5f251938303b425680dad829ff738501ce96de99c640d9  $RUNNER_TEMP/strawberry-perl.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/strawberry"
           unzip -q "$RUNNER_TEMP/strawberry-perl.zip" -d "$RUNNER_TEMP/strawberry"
           PERL_EXE="$(find "$RUNNER_TEMP/strawberry" -type f -iname perl.exe -print -quit)"
