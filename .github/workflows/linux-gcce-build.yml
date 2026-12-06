@@ -285,7 +285,8 @@ jobs:
             printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
             printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
-            printf 'perl -S bldmake.pl bldfiles\r\n'
+            printf 'where bldmake.pl\r\n'
+            printf 'perl "%%EPOCROOT%%Epoc32\\tools\\bldmake.pl" bldfiles\r\n'
             printf 'if errorlevel 1 exit /b 1\r\n'
             printf 'call abld.bat build gcce urel\r\n'
           } > "$GITHUB_WORKSPACE/group/run_build.bat"
