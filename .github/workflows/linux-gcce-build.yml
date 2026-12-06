@@ -114,26 +114,39 @@ jobs:
           echo "=== SDK Perl payload ==="
           find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
-      - name: Install 32-bit Windows Perl for SDK launchers
+      - name: Install legacy Windows Perl 5.6.1 for SDK launchers
         shell: bash
         run: |
           set -euo pipefail
-          PERL_URL="https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_5382_32bit/strawberry-perl-5.38.2.1-32bit-portable.zip"
-          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/strawberry-perl.zip" "$PERL_URL"
-          echo "c09a06d1e10e81a70b5f251938303b425680dad829ff738501ce96de99c640d9  $RUNNER_TEMP/strawberry-perl.zip" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/strawberry"
-          unzip -q "$RUNNER_TEMP/strawberry-perl.zip" -d "$RUNNER_TEMP/strawberry"
-          PERL_EXE="$(find "$RUNNER_TEMP/strawberry" -type f -iname perl.exe -print -quit)"
+          PERL_URL="https://github.com/blueeyesx/N-PSX/releases/download/gcce/Perl_5.6.1.635_Installer.zip"
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/legacy-perl-installer.zip" "$PERL_URL"
+          echo "f318834c63babaf5fa794652098ff8609eb113b1d04ae9c7cea7f43051d4b000  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
+          unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
+          echo "=== Perl 5.6.1 archive contents ==="
+          find "$RUNNER_TEMP/legacy-perl-installer" -maxdepth 3 -type f -printf '%p (%s bytes)\n'
+          MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
+          INSTALLER="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.exe' -print -quit)"
+          if [ -n "$MSI" ]; then
+            7z x -y "-o$RUNNER_TEMP/legacy-perl" "$MSI"
+          elif [ -n "$INSTALLER" ]; then
+            7z x -y "-o$RUNNER_TEMP/legacy-perl" "$INSTALLER" || true
+          fi
+          PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
+          if [ -z "$PERL_EXE" ] && [ -n "$INSTALLER" ]; then
+            echo "Perl executable not directly extractable; testing installer help under Wine"
+            wine "$INSTALLER" /? || true
+          fi
           test -n "$PERL_EXE"
           wine "$PERL_EXE" -v
-          echo "Windows Perl is available under Wine: $PERL_EXE"
+          echo "Legacy Windows Perl is available under Wine: $PERL_EXE"
 
       - name: Try SDK bldmake with Windows Perl under Wine
         shell: bash
         run: |
           set -euo pipefail
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
-          PERL_EXE="$(find "$RUNNER_TEMP/strawberry" -type f -iname perl.exe -print -quit)"
+          PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           PERL_BIN="$(dirname "$PERL_EXE")"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
@@ -147,7 +160,8 @@ jobs:
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           export WIN_PERL WIN_EPOC_TOOLS WIN_COMMON_TOOLS WIN_GCCE WIN_SDKROOT WIN_GROUP
           # EPOCROOT is drive-less by SDK design; current drive is Z:.
-          wine cmd /c "set PATH=%WIN_PERL%;%WIN_EPOC_TOOLS%;%WIN_COMMON_TOOLS%;%WIN_GCCE%;%PATH% && set EPOCROOT=\\${WIN_SDKROOT#Z:}\\ && cd /d %WIN_GROUP% && call %WIN_EPOC_TOOLS%\\bldmake.bat bldfiles"
+          EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
+          wine cmd /c "set PATH=%WIN_PERL%;%WIN_EPOC_TOOLS%;%WIN_COMMON_TOOLS%;%WIN_GCCE%;%PATH% && set EPOCROOT=%EPOCROOT_PATH%\\ && cd /d %WIN_GROUP% && call %WIN_EPOC_TOOLS%\\bldmake.bat bldfiles"
           echo "bldmake returned; generated files:"
           find "$GITHUB_WORKSPACE/group" -maxdepth 3 -type f \( -iname 'makefile' -o -iname 'abld.bat' \) -print
       - name: GCCE compiler smoke test
