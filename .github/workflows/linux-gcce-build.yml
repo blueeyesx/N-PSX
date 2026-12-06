@@ -151,6 +151,18 @@ jobs:
           find . -maxdepth 2 -type f \( -iname 'abld.bat' -o -iname 'makefile' -o -iname 'makefile.*' \) -print
           test -f abld.bat
 
+      - name: Check bundled Windows Perl and Wine compatibility
+        shell: bash
+        run: |
+          echo "=== bundled Perl executables ==="
+          find "$RUNNER_TEMP/s60sdk" -type f \( -iname 'perl.exe' -o -iname 'perl5*.exe' \) -print | head -50
+          echo "=== SDK tool executable architecture ==="
+          file "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makesis.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/rcomp.exe" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/elf2e32.exe"
+          echo "=== available SDK perl directories ==="
+          find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/perl" -maxdepth 3 -type f 2>/dev/null | head -80 || true
+          echo "=== Wine package availability ==="
+          apt-cache policy wine wine64 wine32 | head -60 || true
+
       - name: GCCE compiler smoke test
         run: |
           cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
