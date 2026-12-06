@@ -191,6 +191,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # This S60 3.1 SDK contains the GCCE plugin and gcce.mk, but its
+          # legacy bldmake platform registry omits GCCE. Permit GCCE only
+          # when the matching compiler configuration is actually installed.
+          BLDMAKE="$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/bldmake.pl"
+          if grep -q 'unless (grep /\^\$Candidate\$/, @SupportedPlats)' "$BLDMAKE"; then
+            sed -i 's/unless (grep \/\^\$Candidate\$\/, @SupportedPlats) {/unless ($Candidate eq "GCCE" || grep \/^$Candidate$/, @SupportedPlats) {/' "$BLDMAKE"
+          fi
+          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | head -30
           # ABLD lowercases source filenames in generated GCC makefiles.
           # Add temporary lowercase aliases on Linux without renaming tracked files.
           for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
