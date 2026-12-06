@@ -72,21 +72,34 @@ jobs:
             -H "X-GitHub-Api-Version: 2022-11-28" --output opengles-plugin.zip \
             "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/826504400"
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  opengles-plugin.zip" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/s60plugin"
+          mkdir -p "$RUNNER_TEMP/s60plugin/extracted"
           unzip -q opengles-plugin.zip -d "$RUNNER_TEMP/s60plugin"
+
           PLUGIN_INSTALLER="$(find "$RUNNER_TEMP/s60plugin" -type f -iname '*.exe' -print -quit)"
           if [ -n "$PLUGIN_INSTALLER" ]; then
-            mkdir -p "$RUNNER_TEMP/s60plugin/extracted"
             7z x -y "-o$RUNNER_TEMP/s60plugin/extracted" "$PLUGIN_INSTALLER" || true
-            find "$RUNNER_TEMP/s60plugin/extracted" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
-              unshield -d "$RUNNER_TEMP/s60plugin/extracted/cabinet" x "$CAB" || true
-            done
           fi
 
+          find "$RUNNER_TEMP/s60plugin" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
+            unshield -d "$RUNNER_TEMP/s60plugin/extracted/cabinet" x "$CAB" || true
+          done
+
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
-          PLUGIN_EPOC="$(find "$RUNNER_TEMP/s60plugin" -type d -iname 'Epoc32' -print -quit)"
-          test -n "$PLUGIN_EPOC"
-          cp -rn "$PLUGIN_EPOC/"* "$SDKROOT/Epoc32/"
+          GL_H="$(find "$RUNNER_TEMP/s60plugin" -type f -iname 'gl.h' -print -quit)"
+          if [ -z "$GL_H" ] && [ -n "$PLUGIN_INSTALLER" ]; then
+            WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+            wine "$PLUGIN_INSTALLER" /s /v"/qn TARGETDIR=\"$WIN_SDKROOT\"" || true
+          else
+            PLUGIN_EPOC="$(find "$RUNNER_TEMP/s60plugin" -type d -iname 'Epoc32' -print -quit)"
+            if [ -n "$PLUGIN_EPOC" ]; then
+              cp -rn "$PLUGIN_EPOC/"* "$SDKROOT/Epoc32/"
+            else
+              GLES_DIR="$(dirname "$GL_H")"
+              mkdir -p "$SDKROOT/Epoc32/include/GLES"
+              cp -rn "$GLES_DIR/"* "$SDKROOT/Epoc32/include/GLES/"
+              find "$RUNNER_TEMP/s60plugin" -type f \( -iname '*gles*.lib' -o -iname '*egl*.lib' -o -iname '*gles*.dso' \) -exec cp -n {} "$SDKROOT/Epoc32/release/armv5/urel/" \; 2>/dev/null || true
+            fi
+          fi
 
       - name: Locate GCCE and SDK headers
         id: inspect
@@ -148,18 +161,16 @@ jobs:
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
           EPOCROOT_PATH="${WIN_SDKROOT#?:}"
 
-          cat <<EOF > "$GITHUB_WORKSPACE/group/run_build.bat"
-          @echo off
-          set "EPOCROOT=${EPOCROOT_PATH}\\"
-          set "PERL5LIB=${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS}"
-          set "PATH=${WIN_PERL};${WIN_EPOC_TOOLS};${WIN_COMMON_TOOLS};${WIN_GCCE};%PATH%"
-          cd /d "${WIN_GROUP}"
-          perl -S bldmake.pl bldfiles
-          if errorlevel 1 exit /b 1
-          call abld.bat build gcce urel
-          EOF
-
-          sed -i 's/$/\r/' "$GITHUB_WORKSPACE/group/run_build.bat"
+          {
+            printf '@echo off\r\n'
+            printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+            printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
+            printf 'set "PATH=%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS" "$WIN_GCCE"
+            printf 'cd /d "%s"\r\n' "$WIN_GROUP"
+            printf 'perl -S bldmake.pl bldfiles\r\n'
+            printf 'if errorlevel 1 exit /b 1\r\n'
+            printf 'call abld.bat build gcce urel\r\n'
+          } > "$GITHUB_WORKSPACE/group/run_build.bat"
 
           wine cmd /c "$WIN_GROUP\\run_build.bat"
 
@@ -179,14 +190,13 @@ jobs:
           EPOCROOT_PATH="${WIN_SDKROOT#?:}"
 
           if [ -f "$EPOC_TOOLS/makesis.exe" ] && [ -f "$GITHUB_WORKSPACE/group/NPSX.pkg" ]; then
-            cat <<EOF > "$GITHUB_WORKSPACE/group/run_pkg.bat"
-          @echo off
-          set "EPOCROOT=${EPOCROOT_PATH}\\"
-          set "PATH=${WIN_EPOC_TOOLS};%PATH%"
-          cd /d "${WIN_GROUP}"
-          makesis.exe NPSX.pkg NPSX.sis
-          EOF
-            sed -i 's/$/\r/' "$GITHUB_WORKSPACE/group/run_pkg.bat"
+            {
+              printf '@echo off\r\n'
+              printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+              printf 'set "PATH=%s;%%PATH%%"\r\n' "$WIN_EPOC_TOOLS"
+              printf 'cd /d "%s"\r\n' "$WIN_GROUP"
+              printf 'makesis.exe NPSX.pkg NPSX.sis\r\n'
+            } > "$GITHUB_WORKSPACE/group/run_pkg.bat"
             wine cmd /c "$WIN_GROUP\\run_pkg.bat"
           fi
 
