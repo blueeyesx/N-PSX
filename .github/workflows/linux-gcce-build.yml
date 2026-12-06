@@ -366,14 +366,14 @@ jobs:
           # extracts Epoc32. Provide a case-preserving alias on the Linux filesystem.
           ln -sfn Epoc32 "$SDKROOT/EPOC32"
           # The SDK ships this header as include/gcce/gcce.h (sometimes as a link).
-          GCCE_HEADER="$(find "$SDKROOT" \\( -type f -o -type l \\) -iname 'gcce.h' -print -quit)"
+          GCCE_HEADER="$(find "$SDKROOT" -iname 'gcce.h' -print -quit)"
           if [ -n "$GCCE_HEADER" ] && [ -f "$GCCE_HEADER" ]; then
             mkdir -p "$EPOC32/INCLUDE/GCCE"
             ln -sfn "$GCCE_HEADER" "$EPOC32/INCLUDE/GCCE/GCCE.h"
             test -f "$EPOC32/INCLUDE/GCCE/GCCE.h"
           else
             echo "GCCE header is missing or broken in the extracted SDK"
-            find "$SDKROOT" \\( -iname '*gcce*' -o -iname 'e32std.h' \\) -print | head -80
+            find "$SDKROOT" -iname '*gcce*' -print | head -80
             exit 1
           fi
           # ABLD object and linker outputs use uppercase EPOC32 paths.
