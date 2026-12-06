@@ -382,18 +382,19 @@ jobs:
 
           # GCCE.h references this OS variant header. SDK archives can preserve
           # mixed-case filenames/directories, while GCCE's Linux compiler is case-sensitive.
-          VARIANT_HEADER="$(find "$SDKROOT" -iname 'symbian_os_v9.2.hrh' -print -quit)"
-          if [ -n "$VARIANT_HEADER" ]; then
+          # The SDK extraction log confirms this exact mixed-case location.
+          # Avoid find traversal through the EPOC32 alias; address the real path directly.
+          VARIANT_HEADER="$EPOC32/include/variant/symbian_os_v9.2.hrh"
+          if [ -f "$VARIANT_HEADER" ]; then
             mkdir -p "$EPOC32/INCLUDE/VARIANT" "$SDKROOT/epoc32/include/variant"
             ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/VARIANT/symbian_os_v9.2.hrh"
             ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/symbian_os_v9.2.hrh"
-            # The generated GCCE makefiles pass the lowercase epoc32/include/variant
-            # path. Mirror the header there too: Linux paths are case-sensitive.
+            # Generated GCCE makefiles also use lowercase epoc32/include/variant.
             ln -sfn "$VARIANT_HEADER" "$SDKROOT/epoc32/include/variant/symbian_os_v9.2.hrh"
             ln -sfn "$VARIANT_HEADER" "$SDKROOT/epoc32/include/symbian_os_v9.2.hrh"
           else
-            echo "Missing Symbian OS 9.2 variant header in SDK"
-            find "$SDKROOT" -iname '*.hrh' -print | head -100
+            echo "Missing expected SDK header: $VARIANT_HEADER"
+            find "$EPOC32/include" -iname '*.hrh' -print | head -100
             exit 1
           fi
 
