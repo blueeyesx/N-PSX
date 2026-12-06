@@ -291,6 +291,14 @@ jobs:
             printf 'call abld.bat build gcce urel\r\n'
           } > "$GITHUB_WORKSPACE/group/run_build.bat"
 
+          echo "=== SDK platform registration diagnostics ==="
+          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | head -200
+          grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
+          echo "=== GCCE compilation config ==="
+          ls -la "$EPOC32/tools/compilation_config" || true
+          sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
+          echo "=== BLD.INF ==="
+          cat "$GITHUB_WORKSPACE/group/BLD.INF"
           WINEDEBUG=-all wine cmd /c "$WIN_GROUP\\run_build.bat"
 
           echo "=== Build outputs ==="
