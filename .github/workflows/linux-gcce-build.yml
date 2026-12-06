@@ -1,0 +1,86 @@
+name: Linux GCCE 4.6.3 and S60 FP1 SDK check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-gcce-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  toolchain-and-sdk:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout N-PSX
+        uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates bzip2 unzip file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386
+
+      - name: Download and verify GCCE 4.6.3
+        run: |
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            --output gcce.tar.bz2 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/gcce/arm-2012.03-42-arm-none-symbianelf-i686-pc-linux-gnu.tar.bz2"
+          echo "b341215df8732fc0d39054b6946efb30ba1eea806adfe8fe299290d6d7c0ac74  gcce.tar.bz2" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gcce"
+          tar -xjf gcce.tar.bz2 -C "$RUNNER_TEMP/gcce"
+
+      - name: Download and verify S60 3rd FP1 SDK
+        run: |
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            --output s60-sdk.zip \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/s60v3.1_SDK.Symbian.9.2.OS.v3.1.0.1.FP1.zip"
+          echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60-sdk.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60sdk"
+          unzip -q s60-sdk.zip -d "$RUNNER_TEMP/s60sdk"
+
+      - name: Download and verify S60 FP1 OpenGL ES plugin
+        run: |
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            --output s60-gl-plugin.zip \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/S60v3.FP1.plugin.zip"
+          echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  s60-gl-plugin.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60plugin"
+          unzip -q s60-gl-plugin.zip -d "$RUNNER_TEMP/s60plugin"
+
+      - name: Locate GCCE, SDK headers and Symbian build tools
+        id: inspect
+        shell: bash
+        run: |
+          set -e
+          COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
+          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -name e32std.h -print -quit)"
+          MAKESIS="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'makesis.exe' -print -quit)"
+          ABLD="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'abld.bat' -print -quit)"
+          RCOMP="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'rcomp.exe' -print -quit)"
+          test -n "$COMPILER" || { echo "GCCE compiler not found"; exit 1; }
+          test -n "$SDK_HEADER" || { echo "S60 SDK header e32std.h not found"; exit 1; }
+          chmod +x "$COMPILER"
+          echo "GCCE compiler: $COMPILER"
+          "$COMPILER" --version
+          echo "SDK header: $SDK_HEADER"
+          echo "makesis.exe: ${MAKESIS:-NOT FOUND}"
+          echo "abld.bat: ${ABLD:-NOT FOUND}"
+          echo "rcomp.exe: ${RCOMP:-NOT FOUND}"
+          echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
+
+      - name: GCCE compiler smoke test
+        run: |
+          cat > "$RUNNER_TEMP/gcce-smoke.cpp" <<'EOF'
+          extern "C" int npsx_gcce_smoke_test() { return 463; }
+          EOF
+          "${{ steps.inspect.outputs.compiler }}" -c "$RUNNER_TEMP/gcce-smoke.cpp" -O2 -o "$RUNNER_TEMP/gcce-smoke.o"
+          file "$RUNNER_TEMP/gcce-smoke.o"
+
+      - name: Explain packaging status
+        if: always()
+        run: |
+          echo "This workflow validates the Linux GCCE compiler and S60 FP1 SDK inputs."
+          echo "A SIS is not claimed or uploaded until the Symbian build and packaging tools can run successfully on this Linux runner."
