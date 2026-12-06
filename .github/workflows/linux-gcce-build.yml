@@ -164,7 +164,7 @@ jobs:
           WIN_GCCE="$(find "$RUNNER_TEMP/gcce" -type d -path '*/bin' -print -quit | xargs -r winepath -w)"
           WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
-          EPOCROOT_PATH="\${WIN_SDKROOT#Z:}"
+          EPOCROOT_PATH="${WIN_SDKROOT#Z:}"
           {
             printf '@echo off\r\n'
             printf 'set "EPOCROOT=%s\\\r\n' "$EPOCROOT_PATH"
