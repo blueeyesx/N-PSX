@@ -28,10 +28,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/octet-stream" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            --output gcce.tar.bz2 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output gcce.tar.bz2 \
             "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/839656265"
           echo "b341215df8732fc0d39054b6946efb30ba1eea806adfe8fe299290d6d7c0ac74  gcce.tar.bz2" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/gcce"
@@ -42,10 +40,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/octet-stream" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            --output s60-sdk.zip \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output s60-sdk.zip \
             "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814764336"
           echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60-sdk.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60sdk"
@@ -66,10 +62,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/octet-stream" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            --output opengles-plugin.zip \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output opengles-plugin.zip \
             "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/826504400"
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  opengles-plugin.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/s60plugin"
@@ -83,41 +77,42 @@ jobs:
             done
           fi
 
-      - name: Locate GCCE, SDK headers and Symbian build tools
+      - name: Locate GCCE and SDK headers
         id: inspect
         shell: bash
         run: |
           set -e
           COMPILER="$(find "$RUNNER_TEMP/gcce" -type f -name 'arm-none-symbianelf-g++' -print -quit)"
           SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname e32std.h -print -quit)"
-          MAKESIS="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'makesis.exe' -print -quit)"
-          RCOMP="$(find "$RUNNER_TEMP/s60sdk" "$RUNNER_TEMP/s60plugin" -type f -iname 'rcomp.exe' -print -quit)"
           test -n "$COMPILER"
           test -n "$SDK_HEADER"
           chmod +x "$COMPILER"
-          echo "GCCE compiler: $COMPILER"
           "$COMPILER" --version
           echo "SDK header: $SDK_HEADER"
-          echo "makesis.exe: ${MAKESIS:-NOT FOUND}"
-          echo "rcomp.exe: ${RCOMP:-NOT FOUND}"
           echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
 
-      - name: Inspect SDK Perl environment scripts
+      - name: Inspect SDK Perl launcher and batch build entry
         shell: bash
         run: |
           set -euo pipefail
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
-          echo "=== E32env.pm candidates ==="
-          find "$SDKROOT" -iname E32env.pm -o -iname E32env.pm
-          E32ENV="$(find "$SDKROOT" -iname E32env.pm -print -quit)"
-          test -n "$E32ENV"
-          echo "=== E32env.pm relevant source ==="
-          grep -n -C 8 -E 'EPOCROOT|set ' "$E32ENV" || true
-          echo "=== bldmake.pl header and environment references ==="
-          BLDMAKE_PL="$SDKROOT/CommonFileTools/tools/bldmake.pl"
-          sed -n '1,180p' "$BLDMAKE_PL"
-          echo "=== SDK Perl runtime files ==="
-          find "$SDKROOT/Epoc32/tools/perl" -maxdepth 3 -type f | head -80 || true
+          echo "=== SDK launcher module ==="
+          LAUNCHER="$(find "$SDKROOT" -iname tlaunch.pm -print -quit)"
+          test -n "$LAUNCHER"
+          sed -n '1,260p' "$LAUNCHER"
+          echo "=== bldmake batch entry ==="
+          for BAT in "$SDKROOT/Epoc32/tools/bldmake.bat" "$SDKROOT/CommonFileTools/tools/bldmake.bat"; do
+            if [ -f "$BAT" ]; then
+              echo "--- $BAT"
+              sed -n '1,220p' "$BAT"
+            fi
+          done
+          echo "=== bldmake.pl ==="
+          sed -n '1,120p' "$SDKROOT/CommonFileTools/tools/bldmake.pl"
+          echo "=== Perl module requirements ==="
+          grep -RniE 'use (Win32|File::|Cwd|E32env)|system\(|callTool|EPOCROOT' "$SDKROOT/CommonFileTools/tools/tlaunch.pm" "$SDKROOT/Epoc32/tools/e32env.pm" "$SDKROOT/CommonFileTools/tools/bldmake.pl" | head -160 || true
+          echo "=== SDK Perl payload ==="
+          find "$SDKROOT/Epoc32/tools/perl" -maxdepth 4 -type f | head -100 || true
 
       - name: GCCE compiler smoke test
         run: |
@@ -130,5 +125,5 @@ jobs:
       - name: Explain packaging status
         if: always()
         run: |
-          echo "This workflow currently inspects SDK Perl compatibility and validates the GCCE compiler."
+          echo "This workflow inspects the SDK build launcher and validates GCCE."
           echo "A SIS is not claimed or uploaded until source compilation, linking and packaging succeed."
