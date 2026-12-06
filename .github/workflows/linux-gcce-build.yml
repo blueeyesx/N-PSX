@@ -75,6 +75,29 @@ jobs:
             unshield -d "$RUNNER_TEMP/s60sdk/extracted/nested" x "$CAB" || true
           done
 
+      - name: Install S60 3rd Edition FP1 API plugin pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output s60-fp1-plugin.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/830225991"
+          echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  s60-fp1-plugin.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60fp1plugin"
+          unzip -q s60-fp1-plugin.zip -d "$RUNNER_TEMP/s60fp1plugin"
+          find "$RUNNER_TEMP/s60fp1plugin" -type f -iname '*.cab' -print0 | while IFS= read -r -d '' CAB; do
+            unshield -d "$RUNNER_TEMP/s60fp1plugin/cabinet" x "$CAB" || true
+          done
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          while IFS= read -r -d '' PLUGIN_EPOC; do
+            echo "Merging FP1 plugin files from $PLUGIN_EPOC"
+            mkdir -p "$SDKROOT/Epoc32"
+            cp -rn "$PLUGIN_EPOC"/. "$SDKROOT/Epoc32/"
+          done < <(find "$RUNNER_TEMP/s60fp1plugin" -type d -iname 'epoc32' -print0)
+
       - name: Download, verify, and merge OpenGL ES 1.1 plugin
         env:
           GH_TOKEN: ${{ github.token }}
@@ -232,7 +255,6 @@ jobs:
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
           CYGWIN_GCC_BIN="$(find "$SDKROOT" -type d -ipath '*/gcc/bin' -print -quit)"
-          GCCE_BIN="$GCCE_BIN"
 
           WIN_PERL="$(winepath -w "$PERL_BIN")"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
