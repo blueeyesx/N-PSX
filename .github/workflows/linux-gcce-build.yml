@@ -350,6 +350,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # ABLD lowercases source filenames in generated GCC makefiles.
+          # Add temporary lowercase aliases on Linux without renaming tracked files.
+          for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
+            [ -f "$SOURCE_FILE" ] || continue
+            SOURCE_NAME="$(basename "$SOURCE_FILE")"
+            LOWER_NAME="$(printf '%s' "$SOURCE_NAME" | tr '[:upper:]' '[:lower:]')"
+            if [ "$SOURCE_NAME" != "$LOWER_NAME" ] && [ ! -e "$GITHUB_WORKSPACE/src/$LOWER_NAME" ]; then
+              ln -s "$SOURCE_NAME" "$GITHUB_WORKSPACE/src/$LOWER_NAME"
+            fi
+          done
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
           PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
           PERL_BIN="$(dirname "$PERL_EXE")"
