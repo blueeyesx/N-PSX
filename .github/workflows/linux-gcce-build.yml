@@ -212,7 +212,7 @@ jobs:
               raise SystemExit("Could not find bldmake platform validation expression")
           p.write_text(s.replace(old, new, 1))
           PY
-          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | head -30
+          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | head -30 || true
           # ABLD lowercases source filenames in generated GCC makefiles.
           # Add temporary lowercase aliases on Linux without renaming tracked files.
           for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
@@ -314,7 +314,7 @@ jobs:
           } > "$GITHUB_WORKSPACE/group/run_build.bat"
 
           echo "=== SDK platform registration diagnostics ==="
-          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | head -200
+          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | head -200 || true
           grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
           echo "=== bldmake platform validation code ==="
           sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
@@ -336,7 +336,7 @@ jobs:
           echo "=== Plat_List implementation references ==="
           grep -Rni --exclude="*.jar" --exclude="*.zip" --exclude="*.exe" "Plat_List\|SupportedPlats\|DefaultPlats" "$EPOC32/tools" "$EPOC32/perl" "$SDKROOT/CommonFileTools" 2>/dev/null | head -240 || true
           echo "=== All SDK platform registries ==="
-          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | head -160
+          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | head -160 || true
           echo "=== GCCE plugin metadata ==="
           find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | head -180 || true; done
           echo "=== SDK GCCE plugin JAR contents ==="
@@ -354,11 +354,10 @@ jobs:
           cat "$GITHUB_WORKSPACE/group/bld.inf"
           # Verify that the isolated Wine prefix can launch cmd.exe before invoking
           # the legacy Symbian build scripts. Keep all diagnostics outside emulator sources.
-          set +e
-          WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK" > "$RUNNER_TEMP/npsx-wine-smoke.log" 2>&1
-          WINE_SMOKE_STATUS=$?
-          cat "$RUNNER_TEMP/npsx-wine-smoke.log"
-          if [ "$WINE_SMOKE_STATUS" -ne 0 ]; then
+          if WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK"; then
+            echo "Wine cmd.exe smoke test passed"
+          else
+            WINE_SMOKE_STATUS=$?
             echo "Wine cmd.exe smoke test failed with exit code $WINE_SMOKE_STATUS"
             exit "$WINE_SMOKE_STATUS"
           fi
