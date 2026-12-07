@@ -296,9 +296,13 @@ jobs:
           # not only PATH. Point it at the CodeSourcery toolchain root.
           GCCE_ROOT="$(dirname "$GCCE_BIN")"
           WIN_GCCE_ROOT="$(winepath -w "$GCCE_ROOT")"
-          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+          # Symbian EPOCROOT must be drive-letter-free. Expose the SDK under
+          # Wine's C: drive and use the conventional rooted Windows path.
+          mkdir -p "$WINEPREFIX/drive_c/Symbian"
+          ln -sfn "$SDKROOT" "$WINEPREFIX/drive_c/Symbian/S60FP1"
+          WIN_SDKROOT="$(winepath -w "$WINEPREFIX/drive_c/Symbian/S60FP1")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
-          EPOCROOT_PATH="$WIN_SDKROOT"
+          EPOCROOT_PATH='\\Symbian\\S60FP1'
 
           {
             printf '@echo off\r\n'
