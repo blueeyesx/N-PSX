@@ -302,7 +302,7 @@ jobs:
           ln -sfn "$SDKROOT" "$WINEPREFIX/drive_c/Symbian/S60FP1"
           WIN_SDKROOT="$(winepath -w "$WINEPREFIX/drive_c/Symbian/S60FP1")"
           WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
-          EPOCROOT_PATH='\\Symbian\\S60FP1'
+          EPOCROOT_PATH='\Symbian\S60FP1'
 
           {
             printf '@echo off\r\n'
