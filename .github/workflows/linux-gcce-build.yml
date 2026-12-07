@@ -214,9 +214,9 @@ jobs:
           PY
           grep -n -C 2 'SupportedPlats' "$BLDMAKE" | sed -n '1,30p' || true
           echo "=== makmake GCCE validation source ==="
-          grep -n -C 10 -i "not supported\|SupportedPlats\|Plat_List" "$EPOC32/tools/makmake.pl" "$EPOC32/tools/e32plat.pm" | sed -n "1,220p" || true
+          grep -n -C 10 -i "not supported\|SupportedPlats\|Plat_List" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makmake.pl" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm" | sed -n "1,220p" || true
           echo "=== makmake scripts ==="
-          find "$EPOC32/tools" -maxdepth 1 \( -iname "makmake*" -o -iname "e32plat*" \) -print | sort
+          find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools" -maxdepth 1 \( -iname "makmake*" -o -iname "e32plat*" \) -print | sort
           # ABLD lowercases source filenames in generated GCC makefiles.
           # Add temporary lowercase aliases on Linux without renaming tracked files.
           for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
