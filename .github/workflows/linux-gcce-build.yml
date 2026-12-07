@@ -331,6 +331,8 @@ jobs:
             printf 'set "WIN_EPOC_TOOLS=%s"\r\n' "$WIN_EPOC_TOOLS"
             printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
             printf 'set "PATH=%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
+            # EPOCROOT is drive-less by Symbian requirement; select Z: first so rooted paths resolve on Wine's mapped workspace drive, not C:.
+            printf 'Z:\r\n'
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
             printf 'where bldmake.pl\r\n'
             printf 'perl "%%WIN_EPOC_TOOLS%%\\bldmake.pl" bldfiles\r\n'
