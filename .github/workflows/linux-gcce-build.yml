@@ -352,15 +352,24 @@ jobs:
           sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
           echo "=== BLD.INF ==="
           cat "$GITHUB_WORKSPACE/group/bld.inf"
-          # Verify that the isolated Wine prefix can launch cmd.exe before invoking
-          # the legacy Symbian build scripts. Keep all diagnostics outside emulator sources.
-          if WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK"; then
-            echo "Wine cmd.exe smoke test passed"
-          else
-            WINE_SMOKE_STATUS=$?
+          # Installer processes above can leave Wine's RPC server in a stale state.
+          # Restart the isolated prefix cleanly before invoking Windows build tools.
+          wineserver -k || true
+          wineserver -w || true
+          WINEDEBUG=-all wineboot --init
+          wineserver -w
+          # Capture cmd.exe output and status explicitly so Wine failures are visible.
+          set +e
+          timeout 60s env WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK" > "$RUNNER_TEMP/npsx-wine-smoke.log" 2>&1
+          WINE_SMOKE_STATUS=$?
+          set -e
+          cat "$RUNNER_TEMP/npsx-wine-smoke.log" || true
+          if [ "$WINE_SMOKE_STATUS" -ne 0 ]; then
             echo "Wine cmd.exe smoke test failed with exit code $WINE_SMOKE_STATUS"
             exit "$WINE_SMOKE_STATUS"
           fi
+          grep -q "NPSX_WINE_CMD_OK" "$RUNNER_TEMP/npsx-wine-smoke.log"
+          echo "Wine cmd.exe smoke test passed"
 
           echo "=== Launching Symbian build batch ==="
           echo "WIN_GROUP=$WIN_GROUP"
