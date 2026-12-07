@@ -330,7 +330,7 @@ jobs:
           echo "=== Full SDK Plat_List search ==="
           grep -Rni --exclude='*.jar' --exclude='*.zip' --exclude='*.exe' --exclude='*.dll' --exclude='*.lib' --exclude='*.dso' 'sub Plat_List\|Plat_List' "$SDKROOT" 2>/dev/null | head -300 || true
           echo "=== Perl module paths and platform modules ==="
-          find "$SDKROOT" -type f \( -iname '*platform*.pm' -o -iname '*plat*.pm' -o -iname '*platform*.pl' -o -iname '*plat*.pl' \) -print | head -200
+          find "$SDKROOT" -type f \( -iname '*platform*.pm' -o -iname '*plat*.pm' -o -iname '*platform*.pl' -o -iname '*plat*.pl' \) -print | head -200 || true
           WINEDEBUG=-all wine "$PERL_EXE" -e "print qq(\@INC=\\n), join(qq(\\n), \\@INC), qq(\\n)"
           grep -Rni --include='*.pm' --include='*.pl' 'sub Plat_List' "$EPOC32" "$SDKROOT/CommonFileTools" "$PERL_BIN/../lib" 2>/dev/null | head -200 || true
           echo "=== Plat_List implementation references ==="
