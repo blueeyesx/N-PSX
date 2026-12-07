@@ -323,7 +323,7 @@ jobs:
           grep -n -C 12 "\@SupportedPlats" "$EPOC32/tools/bldmake.pl" || true
           echo "=== PlatformCheck sources ==="
           grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | sed -n '1,180p' || true
-          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | sed -n '1,1p' | cut -d: -f1)"
+          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | sed -n '1,1p' | cut -d: -f1 || true)"
           if [ -n "$PLAT_LIST_LINE" ]; then sed -n "$((PLAT_LIST_LINE-5)),$((PLAT_LIST_LINE+100))p" "$EPOC32/tools/bldmake.pl"; fi
           echo "=== bldmake imports and Perl startup ==="
           sed -n '1,130p' "$EPOC32/tools/bldmake.pl"
