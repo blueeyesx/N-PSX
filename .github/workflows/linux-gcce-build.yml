@@ -376,9 +376,11 @@ jobs:
           echo "WIN_GROUP=$WIN_GROUP"
           echo "Batch file: $GITHUB_WORKSPACE/group/run_build.bat"
           ls -l "$GITHUB_WORKSPACE/group/run_build.bat"
+          set +e
           WINEDEBUG=-all wine cmd.exe /d /c "call \"$WIN_GROUP\\run_build.bat\"" > "$RUNNER_TEMP/npsx-build-wine.log" 2>&1
           BUILD_STATUS=$?
-          cat "$RUNNER_TEMP/npsx-build-wine.log"
+          set -e
+          cat "$RUNNER_TEMP/npsx-build-wine.log" || true
           wineserver -w || true
           if [ "$BUILD_STATUS" -ne 0 ]; then
             echo "Wine build command failed with exit code $BUILD_STATUS"
