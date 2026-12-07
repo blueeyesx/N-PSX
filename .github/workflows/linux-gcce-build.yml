@@ -50,7 +50,7 @@ jobs:
           test -n "$INSTALLER"
           echo "Installer details:"
           file "$INSTALLER"
-          7z l "$INSTALLER" | head -100 || true
+          7z l "$INSTALLER" | sed -n '1,100p' || true
           # CodeSourcery's 2005-q1c executable is an installer, not the compiler binary.
           mkdir -p "$RUNNER_TEMP/gcce343/installed"
           innoextract --output-dir "$RUNNER_TEMP/gcce343/installed" "$INSTALLER" || true
@@ -61,7 +61,7 @@ jobs:
           GCCE_COMPILER="$(find "$RUNNER_TEMP/gcce343/installed" "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
           if [ -z "$GCCE_COMPILER" ]; then
             echo "GCCE installer did not expose compiler yet; extracted files:"
-            find "$RUNNER_TEMP/gcce343" -maxdepth 7 -type f | head -200
+            find "$RUNNER_TEMP/gcce343" -maxdepth 7 -type f | sed -n '1,200p'
             exit 1
           fi
           GCCE_BIN="$(dirname "$GCCE_COMPILER")"
@@ -212,7 +212,7 @@ jobs:
               raise SystemExit("Could not find bldmake platform validation expression")
           p.write_text(s.replace(old, new, 1))
           PY
-          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | head -30 || true
+          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | sed -n '1,30p' || true
           # ABLD lowercases source filenames in generated GCC makefiles.
           # Add temporary lowercase aliases on Linux without renaming tracked files.
           for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
@@ -236,7 +236,7 @@ jobs:
             test -f "$EPOC32/INCLUDE/GCCE/GCCE.h"
           else
             echo "GCCE header is missing or broken in the extracted SDK"
-            find "$SDKROOT" -iname '*gcce*' -print | head -80
+            find "$SDKROOT" -iname '*gcce*' -print | sed -n '1,80p'
             exit 1
           fi
           # ABLD object and linker outputs use uppercase EPOC32 paths.
@@ -257,7 +257,7 @@ jobs:
             ln -sfn "$VARIANT_HEADER" "$SDKROOT/epoc32/include/symbian_os_v9.2.hrh"
           else
             echo "Missing expected SDK header: $VARIANT_HEADER"
-            find "$EPOC32/include" -iname '*.hrh' -print | head -100
+            find "$EPOC32/include" -iname '*.hrh' -print | sed -n '1,100p'
             exit 1
           fi
 
@@ -271,7 +271,7 @@ jobs:
               ln -sfn "$LIB_SOURCE" "$EPOC32/RELEASE/ARMV5/UREL/$LIB"
             else
               echo "Missing required SDK library: $LIB"
-              find "$SDKROOT" -iname "$LIB" -print | head -80
+              find "$SDKROOT" -iname "$LIB" -print | sed -n '1,80p'
               exit 1
             fi
           done
@@ -314,36 +314,36 @@ jobs:
           } > "$GITHUB_WORKSPACE/group/run_build.bat"
 
           echo "=== SDK platform registration diagnostics ==="
-          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | head -200 || true
-          grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | head -80 || true
+          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | sed -n '1,200p' || true
+          grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,80p' || true
           echo "=== bldmake platform validation code ==="
           sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
           echo "=== Supported platform registry ==="
-          grep -Rni --include="*.pl" --include="*.pm" --include="*.ini" --include="*.txt" --include="*.xml" "SupportedPlats" "$EPOC32" "$SDKROOT/CommonFileTools" 2>/dev/null | head -180 || true
+          grep -Rni --include="*.pl" --include="*.pm" --include="*.ini" --include="*.txt" --include="*.xml" "SupportedPlats" "$EPOC32" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,180p' || true
           grep -n -C 12 "\@SupportedPlats" "$EPOC32/tools/bldmake.pl" || true
           echo "=== PlatformCheck sources ==="
-          grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | head -180 || true
-          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | head -1 | cut -d: -f1)"
+          grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | sed -n '1,180p' || true
+          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | sed -n '1,1p' | cut -d: -f1)"
           if [ -n "$PLAT_LIST_LINE" ]; then sed -n "$((PLAT_LIST_LINE-5)),$((PLAT_LIST_LINE+100))p" "$EPOC32/tools/bldmake.pl"; fi
           echo "=== bldmake imports and Perl startup ==="
           sed -n '1,130p' "$EPOC32/tools/bldmake.pl"
           echo "=== Full SDK Plat_List search ==="
-          grep -Rni --exclude='*.jar' --exclude='*.zip' --exclude='*.exe' --exclude='*.dll' --exclude='*.lib' --exclude='*.dso' 'sub Plat_List\|Plat_List' "$SDKROOT" 2>/dev/null | head -300 || true
+          grep -Rni --exclude='*.jar' --exclude='*.zip' --exclude='*.exe' --exclude='*.dll' --exclude='*.lib' --exclude='*.dso' 'sub Plat_List\|Plat_List' "$SDKROOT" 2>/dev/null | sed -n '1,300p' || true
           echo "=== Perl module paths and platform modules ==="
-          find "$SDKROOT" -type f \( -iname '*platform*.pm' -o -iname '*plat*.pm' -o -iname '*platform*.pl' -o -iname '*plat*.pl' \) -print | head -200 || true
+          find "$SDKROOT" -type f \( -iname '*platform*.pm' -o -iname '*plat*.pm' -o -iname '*platform*.pl' -o -iname '*plat*.pl' \) -print | sed -n '1,200p' || true
           WINEDEBUG=-all wine "$PERL_EXE" -e "print qq(\@INC=\\n), join(qq(\\n), \\@INC), qq(\\n)"
-          grep -Rni --include='*.pm' --include='*.pl' 'sub Plat_List' "$EPOC32" "$SDKROOT/CommonFileTools" "$PERL_BIN/../lib" 2>/dev/null | head -200 || true
+          grep -Rni --include='*.pm' --include='*.pl' 'sub Plat_List' "$EPOC32" "$SDKROOT/CommonFileTools" "$PERL_BIN/../lib" 2>/dev/null | sed -n '1,200p' || true
           echo "=== Plat_List implementation references ==="
-          grep -Rni --exclude="*.jar" --exclude="*.zip" --exclude="*.exe" "Plat_List\|SupportedPlats\|DefaultPlats" "$EPOC32/tools" "$EPOC32/perl" "$SDKROOT/CommonFileTools" 2>/dev/null | head -240 || true
+          grep -Rni --exclude="*.jar" --exclude="*.zip" --exclude="*.exe" "Plat_List\|SupportedPlats\|DefaultPlats" "$EPOC32/tools" "$EPOC32/perl" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,240p' || true
           echo "=== All SDK platform registries ==="
-          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | head -160 || true
+          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | sed -n '1,160p' || true
           echo "=== GCCE plugin metadata ==="
-          find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | head -180 || true; done
+          find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | sed -n '1,180p' || true; done
           echo "=== SDK GCCE plugin JAR contents ==="
           find "$EPOC32/kit/plugins" -type f -iname '*gcce*.jar' -print0 | while IFS= read -r -d '' JAR; do
             echo "--- $JAR"
-            unzip -l "$JAR" | head -120
-            unzip -p "$JAR" META-INF/MANIFEST.MF 2>/dev/null | head -100 || true
+            unzip -l "$JAR" | sed -n '1,120p'
+            unzip -p "$JAR" META-INF/MANIFEST.MF 2>/dev/null | sed -n '1,100p' || true
           done
           echo "=== Compilation config files ==="
           find "$EPOC32/tools/compilation_config" -maxdepth 2 -type f -printf '%P\\n' | sort
@@ -377,7 +377,7 @@ jobs:
           set -e
 
           echo "=== Build outputs ==="
-          find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | head -100
+          find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | sed -n '1,100p'
           test -f "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
 
       - name: Package SISX (if NPSX.exe compiled)
