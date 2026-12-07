@@ -213,6 +213,24 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
           grep -n -C 2 'SupportedPlats' "$BLDMAKE" | sed -n '1,30p' || true
+          # makmake/ABLD uses e32plat.pm for its own platform validation.
+          # The SDK's platform list omits GCCE even though the GCCE toolchain
+          # and gcce.mk are installed. Permit GCCE at that validation point.
+          E32PLAT="$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm"
+          python3 - "$E32PLAT" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'die "ERROR: Platform \\"$Candidate\\" not supported\\n";'
+          new = 'die "ERROR: Platform \\"$Candidate\\" not supported\\n" if $Candidate ne "GCCE";'
+          count = s.count(old)
+          if count < 1:
+              raise SystemExit("Could not find e32plat platform rejection statement")
+          p.write_text(s.replace(old, new))
+          print(f"Patched {count} e32plat platform rejection(s)")
+          PY
+          grep -n -C 3 'Platform.*not supported' "$E32PLAT" | sed -n '1,80p' || true
           echo "=== makmake GCCE validation source ==="
           grep -n -C 10 -i "not supported\|SupportedPlats\|Plat_List" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makmake.pl" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm" | sed -n "1,220p" || true
           echo "=== makmake scripts ==="
