@@ -376,7 +376,7 @@ jobs:
           echo "WIN_GROUP=$WIN_GROUP"
           echo "Batch file: $GITHUB_WORKSPACE/group/run_build.bat"
           ls -l "$GITHUB_WORKSPACE/group/run_build.bat"
-          WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_build.bat" > "$RUNNER_TEMP/npsx-build-wine.log" 2>&1
+          WINEDEBUG=-all wine cmd.exe /d /c "call \"$WIN_GROUP\\run_build.bat\"" > "$RUNNER_TEMP/npsx-build-wine.log" 2>&1
           BUILD_STATUS=$?
           cat "$RUNNER_TEMP/npsx-build-wine.log"
           wineserver -w || true
