@@ -468,14 +468,16 @@ jobs:
           SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
           EPOC_TOOLS="$SDKROOT/Epoc32/tools"
           WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
           WIN_ICON="$(winepath -w "$GITHUB_WORKSPACE/icon")"
+          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
           {
-            printf '@echo off\\r\\n'
-            printf 'set "EPOCROOT=%s\\\\"\\r\\n' "${WIN_SDKROOT:-$(winepath -w "$SDKROOT")}"
-            printf 'set "PATH=%s;%%PATH%%"\\r\\n' "$WIN_EPOC_TOOLS"
-            printf 'cd /d "%s"\\r\\n' "$WIN_ICON"
-            printf 'mifconv.exe NPSX.mif /c32 NPSX.svg\\r\\n'
-            printf 'if errorlevel 1 exit /b 1\\r\\n'
+            printf '@echo off\r\n'
+            printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+            printf 'set "PATH=%s;%%PATH%%"\r\n' "$WIN_EPOC_TOOLS"
+            printf 'cd /d "%s"\r\n' "$WIN_ICON"
+            printf 'mifconv.exe NPSX.mif /c32 NPSX.svg\r\n'
+            printf 'if errorlevel 1 exit /b 1\r\n'
           } > "$GITHUB_WORKSPACE/icon/run_icon.bat"
           WINEDEBUG=-all wine cmd.exe /c "$(winepath -w "$GITHUB_WORKSPACE/icon/run_icon.bat")"
           test -s "$GITHUB_WORKSPACE/icon/NPSX.mif"
@@ -505,7 +507,12 @@ jobs:
               printf 'makesis.exe NPSX.pkg NPSX.sis\r\n'
             } > "$GITHUB_WORKSPACE/group/run_pkg.bat"
             WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_pkg.bat"
+          else
+            echo "makesis.exe or group/NPSX.pkg is missing"
+            exit 1
           fi
+          test -s "$GITHUB_WORKSPACE/group/NPSX.sis"
+          ls -lh "$GITHUB_WORKSPACE/group/NPSX.sis"
 
       - name: Upload Build Artifacts
         if: success()
