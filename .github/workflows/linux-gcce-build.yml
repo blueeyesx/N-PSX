@@ -233,7 +233,7 @@ jobs:
           grep -n -C 3 'Platform.*not supported' "$E32PLAT" | sed -n '1,80p' || true
           # CheckSource.pm references a helper missing from this SDK's Cl_bpabi module.
           # CC_INSTALL_PATH is already configured for GCCE, so use it directly.
-          CHECK_SOURCE="$(find "$EPOC32/tools" -type f -iname 'CheckSource.pm' -print -quit)"
+          CHECK_SOURCE="$(find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools" -type f -iname 'CheckSource.pm' -print -quit)"
           if [ -z "$CHECK_SOURCE" ]; then
             echo "Could not locate SDK CheckSource.pm"
             find "$EPOC32" -iname '*CheckSource*' -print | sed -n '1,80p'
