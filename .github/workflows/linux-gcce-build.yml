@@ -95,20 +95,21 @@ jobs:
           mkdir -p "$SDK_DIR" "$PERL_DIR" "$GCCE_DIR"
 
           echo "=== [2/5] Ekstrak S60v3 FP1 SDK ==="
+          # Kecualikan *plug*in* (plugin / plug-in), perl, gcce, lalu ambil file terbesar sebagai SDK utama
           SDK_ARCHIVE=$(find "$SYMBIAN_BASE/downloads" -type f \
-            \( -iname "*sdk*" -o -iname "*s60*" \) \
-            ! -iname "*plugin*" ! -iname "*perl*" ! -iname "*gcce*" | head -n 1)
+            ! -iname "*plug*in*" ! -iname "*perl*" ! -iname "*gcce*" \
+            -printf '%s %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
 
           if [ -z "$SDK_ARCHIVE" ]; then
             echo "ERROR: File arsip SDK S60v3 utama tidak ditemukan di release $RELEASE_TAG!"
             exit 1
           fi
-          echo "File SDK terdeteksi: $(basename "$SDK_ARCHIVE")"
+          echo "File SDK utama terdeteksi: $(basename "$SDK_ARCHIVE") ($(du -h "$SDK_ARCHIVE" | cut -f1))"
 
           mkdir -p "$SYMBIAN_BASE/sdk_tmp/step1"
           7z x "$SDK_ARCHIVE" -o"$SYMBIAN_BASE/sdk_tmp/step1" -y > /dev/null || unzip -q "$SDK_ARCHIVE" -d "$SYMBIAN_BASE/sdk_tmp/step1" || true
 
-          # Jika bldmake.bat belum terlihat langsung, bongkar installer (.exe / .msi / .cab / .zip) di dalamnya
+          # Bongkar installer di dalam arsip SDK jika bldmake.bat belum langsung terlihat
           if [ -z "$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "bldmake.bat")" ]; then
             echo "Membongkar installer di dalam arsip SDK..."
             find "$SYMBIAN_BASE/sdk_tmp/step1" -type f \( -iname "*.exe" -o -iname "*.zip" -o -iname "*.7z" \) | while read -r INNER_PKG; do
@@ -120,8 +121,10 @@ jobs:
             done
 
             find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "data1.cab" | while read -r SDK_CAB; do
-              echo "Mengekstrak InstallShield CAB: $(basename "$SDK_CAB")"
-              unshield -d "$SYMBIAN_BASE/sdk_tmp/unshield_out" x "$SDK_CAB" > /dev/null || true
+              echo "Mengekstrak InstallShield CAB: $SDK_CAB"
+              mkdir -p "$SYMBIAN_BASE/sdk_tmp/unshield_out"
+              unshield -d "$SYMBIAN_BASE/sdk_tmp/unshield_out" x "$SDK_CAB" > /dev/null || \
+                unshield -O -d "$SYMBIAN_BASE/sdk_tmp/unshield_out" x "$SDK_CAB" > /dev/null || true
             done
 
             find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "*.cab" ! -iname "data*.cab" | while read -r OTHER_CAB; do
@@ -151,15 +154,12 @@ jobs:
             fi
           fi
 
-          # Cari bldmake.bat untuk memastikan struktur epoc32\tools valid
           BLDMAKE_TMP=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "bldmake.bat" | head -n 1)
           if [ -n "$BLDMAKE_TMP" ]; then
-            # .../epoc32/tools/bldmake.bat -> ambil folder induk dari epoc32
             EPOC_PARENT=$(dirname "$(dirname "$(dirname "$BLDMAKE_TMP")")")
             cp -rf "$EPOC_PARENT"/* "$SDK_DIR/"
           fi
 
-          # Jika SDK terpasang langsung ke C:\ oleh installer Wine di luar $SDK_DIR
           if [ ! -f "$SDK_DIR/epoc32/tools/bldmake.bat" ]; then
             BLDMAKE_CDRIVE=$(find "$C_DRIVE" -type f -iname "bldmake.bat" | head -n 1)
             if [ -n "$BLDMAKE_CDRIVE" ]; then
@@ -177,11 +177,17 @@ jobs:
           fi
           rm -rf "$SYMBIAN_BASE/sdk_tmp"
 
-          # Gabungkan file plugin SDK (FP1 / OpenGL ES) ke direktori SDK utama
-          find "$SYMBIAN_BASE/downloads" -type f -iname "*plugin*" | while read -r PLUGIN_ARCHIVE; do
+          # Gabungkan seluruh plugin SDK (FP1 & OpenGL ES plug-in)
+          find "$SYMBIAN_BASE/downloads" -type f -iname "*plug*in*" | while read -r PLUGIN_ARCHIVE; do
             echo "Menggabungkan plugin SDK: $(basename "$PLUGIN_ARCHIVE")"
             mkdir -p "$SYMBIAN_BASE/plugin_tmp"
             7z x "$PLUGIN_ARCHIVE" -o"$SYMBIAN_BASE/plugin_tmp" -y > /dev/null || true
+            find "$SYMBIAN_BASE/plugin_tmp" -type f -iname "*.exe" | while read -r PLUGIN_EXE; do
+              7z x "$PLUGIN_EXE" -o"$SYMBIAN_BASE/plugin_tmp/exe_out" -y > /dev/null || true
+            done
+            find "$SYMBIAN_BASE/plugin_tmp" -type f -iname "data1.cab" | while read -r PLUGIN_CAB; do
+              unshield -d "$SYMBIAN_BASE/plugin_tmp/unshield_out" x "$PLUGIN_CAB" > /dev/null || true
+            done
             PLUGIN_EPOC=$(find "$SYMBIAN_BASE/plugin_tmp" -type d -iname "epoc32" -exec dirname {} \; | head -n 1)
             if [ -n "$PLUGIN_EPOC" ]; then
               cp -rf "$PLUGIN_EPOC"/* "$SDK_DIR/"
@@ -311,7 +317,6 @@ jobs:
           wine perl -v
           wine arm-none-symbianelf-g++ --version
 
-          # Verifikasi seluruh tool SDK (bldmake, make, makesis) dan E32env.pm
           wine cmd /c "where bldmake.bat && where make.exe && where makesis.exe"
           wine perl -I"C:/Symbian/9.2/S60_3rd_FP1/epoc32/tools" -ME32env -e 'print "EPOCPath=" . $E32env::Data{EPOCPath} . "\n";'
 
@@ -321,7 +326,6 @@ jobs:
           C_DRIVE="$WINEPREFIX/drive_c"
           PROJECT_C_DIR="$C_DRIVE/N-PSX"
 
-          # Salin proyek ke drive C:\ agar satu drive dengan EPOCROOT (\Symbian\9.2\S60_3rd_FP1\)
           mkdir -p "$PROJECT_C_DIR"
           cp -r . "$PROJECT_C_DIR/"
 
