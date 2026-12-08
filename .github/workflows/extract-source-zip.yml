@@ -1,0 +1,81 @@
+name: Extract N-PSX source archive
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  replace-repository-from-zip:
+    if: ${{ hashFiles('N-PSX-source.zip') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract archive and replace repository files
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import shutil, tempfile, zipfile
+
+          archive = Path("N-PSX-source.zip")
+          with zipfile.ZipFile(archive) as zf:
+              entries = [i for i in zf.infolist() if not i.is_dir()]
+              names = [i.filename for i in entries]
+              if not names:
+                  raise SystemExit("Archive is empty")
+              for name in names:
+                  p = PurePosixPath(name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe archive path: {name}")
+
+              # Remove a single common wrapper directory, if the ZIP has one.
+              first_parts = {PurePosixPath(n).parts[0] for n in names if PurePosixPath(n).parts}
+              strip_prefix = None
+              if len(first_parts) == 1:
+                  candidate = next(iter(first_parts))
+                  if all(len(PurePosixPath(n).parts) > 1 for n in names):
+                      strip_prefix = candidate + "/"
+
+              tmp = Path(tempfile.mkdtemp(prefix="npsx-source-"))
+              try:
+                  for info in entries:
+                      name = info.filename
+                      if strip_prefix and name.startswith(strip_prefix):
+                          name = name[len(strip_prefix):]
+                      if not name:
+                          continue
+                      target = tmp.joinpath(*PurePosixPath(name).parts)
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(info) as src, target.open("wb") as dst:
+                          shutil.copyfileobj(src, dst)
+
+                  if not any(tmp.iterdir()):
+                      raise SystemExit("No files extracted from archive")
+                  # Replace tracked and untracked repository content with ZIP content.
+                  import subprocess
+                  subprocess.run(["rsync", "-a", "--delete", "--exclude=.git/", str(tmp) + "/", "./"], check=True)
+              finally:
+                  shutil.rmtree(tmp, ignore_errors=True)
+
+          archive.unlink(missing_ok=True)
+          PY
+
+      - name: Commit replacement
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit."
+            exit 0
+          fi
+          git commit -m "Replace repository with uploaded N-PSX source archive"
+          git push origin HEAD:main
