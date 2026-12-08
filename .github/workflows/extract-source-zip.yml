@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   replace-repository-from-zip:
-    if: ${{ hashFiles('N-PSX-source.zip') != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
