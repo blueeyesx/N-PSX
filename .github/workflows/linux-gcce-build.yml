@@ -1,4 +1,4 @@
-name: Build Symbian S60 (GCCE)
+name: Build N-PSX (Symbian S60v3 GCCE)
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   SYMBIAN_BASE: /home/runner/symbian
@@ -18,186 +21,168 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout N-PSX Repository
         uses: actions/checkout@v4
 
-      - name: Install Dependencies (Wine 32-bit & Build Tools)
+      - name: Install Wine32 & Archive Dependencies
         run: |
           sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            libc6:i386 \
-            libstdc++6:i386 \
-            zlib1g:i386 \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
             wine \
             wine32:i386 \
-            xvfb \
-            unshield \
             msitools \
+            unshield \
             p7zip-full \
             unzip \
-            xz-utils \
-            openssl
+            cabextract \
+            xvfb \
+            ca-certificates
 
-      - name: Download Symbian S60 SDK & Toolchain
+      - name: Cache Symbian SDK & Toolchain
+        id: cache-symbian
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.SYMBIAN_BASE }}
+            ${{ env.WINEPREFIX }}
+          key: symbian-s60v31-gcce-v1
+
+      - name: Download SDK & Tools from Release sdks60v31
+        if: steps.cache-symbian.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$SYMBIAN_BASE"
-          # Jika arsip SDK/Perl/GCCE sudah ada di repo (misal folder sdk/ atau tools/), salin ke SYMBIAN_BASE
-          find . -maxdepth 3 -type f \( \
-            -iname "*S60*SDK*.zip" -o \
-            -iname "*S60*SDK*.7z" -o \
-            -iname "*ActivePerl*.msi" -o \
-            -iname "*ActivePerl*.zip" -o \
-            -iname "*arm-none-symbianelf*.exe" -o \
-            -iname "*gcce*.zip" \
-          \) -exec cp -n {} "$SYMBIAN_BASE/" \;
+          set -e
+          mkdir -p "$SYMBIAN_BASE/downloads"
+          gh release download sdks60v31 \
+            --repo "${{ github.repository }}" \
+            --dir "$SYMBIAN_BASE/downloads" \
+            --clobber
+          ls -lh "$SYMBIAN_BASE/downloads"
 
-          # Jika belum ada di repo, unduh dari mirror SDK-Symbian-S60
-          if [ -z "$(find "$SYMBIAN_BASE" -iname 'arm-none-symbianelf-*.exe')" ]; then
-            git clone --depth 1 https://github.com/blueeyesx/SDK-Symbian-S60.git "$SYMBIAN_BASE/mirror"
-            find "$SYMBIAN_BASE/mirror" -type f \( \
-              -iname "*S60_3rd*.zip" -o \
-              -iname "*S60_3rd*.7z" -o \
-              -iname "*ActivePerl*.msi" -o \
-              -iname "*ActivePerl*.zip" -o \
-              -iname "*arm-none-symbianelf*.exe" \
-            \) -exec cp -n {} "$SYMBIAN_BASE/" \;
-          fi
-
-      - name: Setup Symbian SDK, ActivePerl & CSL ARM GCCE 3.4.3
+      - name: Setup Wine, S60v3 FP1 SDK, ActivePerl & CSL ARM GCCE
+        if: steps.cache-symbian.outputs.cache-hit != 'true'
         run: |
-          export PATH="/usr/lib/wine:$PATH"
-          wineboot --init >/dev/null 2>&1 || true
-          /usr/lib/wine/wineserver -w || true
+          set -e
+          xvfb-run -a wineboot --init
+          wineserver -w
 
           C_DRIVE="$WINEPREFIX/drive_c"
-          mkdir -p "$C_DRIVE/Symbian/SDK" "$C_DRIVE/Perl" "$C_DRIVE/GCCE"
+          SDK_DIR="$C_DRIVE/Symbian/9.2/S60_3rd_FP1"
+          PERL_DIR="$C_DRIVE/Perl"
+          GCCE_DIR="$C_DRIVE/CSL_GCCE"
+          mkdir -p "$SDK_DIR" "$PERL_DIR" "$GCCE_DIR"
 
-          # 1. Ekstrak S60 SDK ke C:\Symbian\SDK
-          SDK_ARCHIVE=$(find "$SYMBIAN_BASE" -maxdepth 1 -type f \( -iname "*S60*SDK*.zip" -o -iname "*S60*SDK*.7z" \) | head -n 1)
-          if [ -n "$SDK_ARCHIVE" ]; then
-            7z x "$SDK_ARCHIVE" -o"$C_DRIVE/Symbian/SDK" -y >/dev/null
-            # Jika terbungkus satu folder root, ratakan agar epoc32 langsung berada di C:\Symbian\SDK\epoc32
-            if [ ! -d "$C_DRIVE/Symbian/SDK/epoc32" ]; then
-              INNER_EPOC=$(find "$C_DRIVE/Symbian/SDK" -maxdepth 3 -type d -name "epoc32" | head -n 1)
-              if [ -n "$INNER_EPOC" ]; then
-                SDK_ROOT=$(dirname "$INNER_EPOC")
-                cp -rf "$SDK_ROOT"/* "$C_DRIVE/Symbian/SDK/"
-              fi
-            fi
+          # 1. Ekstrak S60v3 FP1 SDK
+          SDK_ARCHIVE=$(find "$SYMBIAN_BASE/downloads" -type f \( -iname "*S60*.zip" -o -iname "*S60*.7z" -o -iname "*SDK*.zip" -o -iname "*SDK*.7z" \) | head -n 1)
+          if [ -z "$SDK_ARCHIVE" ]; then
+            echo "ERROR: File arsip SDK S60v3 tidak ditemukan di tag sdks60v31!"
+            exit 1
+          fi
+          7z x "$SDK_ARCHIVE" -o"$SYMBIAN_BASE/sdk_tmp" -y > /dev/null
+          EPOC_PARENT=$(find "$SYMBIAN_BASE/sdk_tmp" -maxdepth 3 -type d -iname "epoc32" -exec dirname {} \; | head -n 1)
+          if [ -n "$EPOC_PARENT" ]; then
+            cp -rn "$EPOC_PARENT"/* "$SDK_DIR/"
+          else
+            cp -rn "$SYMBIAN_BASE/sdk_tmp"/* "$SDK_DIR/"
+          fi
+          rm -rf "$SYMBIAN_BASE/sdk_tmp"
+
+          # 2. Ekstrak / Instal ActivePerl
+          PERL_FILE=$(find "$SYMBIAN_BASE/downloads" -type f \( -iname "*ActivePerl*.msi" -o -iname "*ActivePerl*.zip" -o -iname "*Perl*.7z" \) | head -n 1)
+          if [[ "$PERL_FILE" == *.msi ]]; then
+            mkdir -p "$SYMBIAN_BASE/perl_tmp"
+            msiextract -C "$SYMBIAN_BASE/perl_tmp" "$PERL_FILE" > /dev/null
+            PERL_BIN=$(find "$SYMBIAN_BASE/perl_tmp" -type f -iname "perl.exe" -exec dirname {} \; | head -n 1)
+            cp -rn "$(dirname "$PERL_BIN")"/* "$PERL_DIR/"
+            rm -rf "$SYMBIAN_BASE/perl_tmp"
+          elif [ -n "$PERL_FILE" ]; then
+            7z x "$PERL_FILE" -o"$SYMBIAN_BASE/perl_tmp" -y > /dev/null
+            PERL_BIN=$(find "$SYMBIAN_BASE/perl_tmp" -type f -iname "perl.exe" -exec dirname {} \; | head -n 1)
+            cp -rn "$(dirname "$PERL_BIN")"/* "$PERL_DIR/"
+            rm -rf "$SYMBIAN_BASE/perl_tmp"
           fi
 
-          # 2. Instal/ekstrak ActivePerl 5.6.1 ke C:\Perl
-          PERL_PKG=$(find "$SYMBIAN_BASE" -maxdepth 1 -type f \( -iname "*ActivePerl*.msi" -o -iname "*ActivePerl*.zip" \) | head -n 1)
-          if [ -n "$PERL_PKG" ]; then
-            if [[ "$PERL_PKG" == *.msi ]]; then
-              wine msiexec /i "$(winepath -w "$PERL_PKG")" /qn TARGETDIR="C:\\Perl"
-              /usr/lib/wine/wineserver -w || true
-            else
-              7z x "$PERL_PKG" -o"$C_DRIVE/Perl" -y >/dev/null
-            fi
-          fi
-
-          # 3. Instal/ekstrak CSL ARM GCCE 3.4.3 via Wine 32-bit (headless)
-          GCCE_EXE=$(find "$SYMBIAN_BASE" -maxdepth 1 -type f -iname "arm-none-symbianelf-*.exe" | head -n 1)
+          # 3. Instal CSL ARM GCCE
+          GCCE_EXE=$(find "$SYMBIAN_BASE/downloads" -type f -iname "*arm-none-symbianelf*.exe" | head -n 1)
           if [ -n "$GCCE_EXE" ]; then
-            xvfb-run -a wine "$GCCE_EXE" /s /sms /v"/qn" || xvfb-run -a wine "$GCCE_EXE" /S || true
-            /usr/lib/wine/wineserver -w || true
+            xvfb-run -a wine "$GCCE_EXE" /S /D="C:\\CSL_GCCE"
+            wineserver -w
           fi
 
-          # 4. Validasi keberadaan perl.exe, bldmake.pl, dan arm-none-symbianelf-gcc.exe
-          PERL_BIN=$(find "$C_DRIVE" -type f -iname "perl.exe" | head -n 1)
-          GCCE_BIN=$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-gcc.exe" | head -n 1)
-          BLDMAKE_PL=$(find "$C_DRIVE/Symbian/SDK" -type f -iname "bldmake.pl" | head -n 1)
+          # Cari folder binari GCCE aktual
+          GCCE_BIN_UNIX=$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-g++.exe" -exec dirname {} \; | head -n 1)
+          GCCE_BIN_WIN=$(echo "${GCCE_BIN_UNIX#$C_DRIVE}" | sed 's|^/|C:\\|; s|/|\\|g')
 
-          echo "PERL_BIN=$PERL_BIN"
-          echo "GCCE_BIN=$GCCE_BIN"
-          echo "BLDMAKE_PL=$BLDMAKE_PL"
+          # 4. Konfigurasi devices.xml untuk Epocroot
+          DEVICES_DIR="$C_DRIVE/Program Files/Common Files/Symbian"
+          mkdir -p "$DEVICES_DIR"
+          cat << 'EOF' > "$DEVICES_DIR/devices.xml"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <devices version="1.0">
+            <device id="S60_3rd_FP1:com.nokia.s60" name="S60_3rd_FP1" default="yes">
+              <epocroot>C:\Symbian\9.2\S60_3rd_FP1</epocroot>
+              <toolsroot>C:\Symbian\9.2\S60_3rd_FP1</toolsroot>
+            </device>
+          </devices>
+          EOF
 
-          if [ -z "$PERL_BIN" ] || [ -z "$GCCE_BIN" ] || [ -z "$BLDMAKE_PL" ]; then
-            echo "::error::Toolchain Symbian tidak lengkap!"
+          # 5. Daftarkan Environment Variables ke Wine Registry
+          WIN_PATH="C:\\Perl\\bin;${GCCE_BIN_WIN};C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\tools;C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\gcc\\bin;C:\\windows\\system32;C:\\windows"
+          xvfb-run -a wine reg add "HKCU\\Environment" /v Path /t REG_EXPAND_SZ /d "$WIN_PATH" /f
+          xvfb-run -a wine reg add "HKCU\\Environment" /v EPOCROOT /t REG_SZ /d "\\Symbian\\9.2\\S60_3rd_FP1\\" /f
+          wineserver -w
+
+      - name: Compile N-PSX (GCCE UREL)
+        run: |
+          set -e
+          WORK_WIN="$WINEPREFIX/drive_c/build_npsx"
+          rm -rf "$WORK_WIN"
+          mkdir -p "$WORK_WIN"
+          cp -r "$GITHUB_WORKSPACE"/. "$WORK_WIN/"
+
+          BLD_INF=$(find "$WORK_WIN" -maxdepth 3 -iname "bld.inf" | head -n 1)
+          if [ -z "$BLD_INF" ]; then
+            echo "ERROR: File bld.inf tidak ditemukan!"
             exit 1
           fi
 
-          # Simpan path Windows ke GITHUB_ENV untuk langkah kompilasi
-          PERL_WIN_DIR=$(winepath -w "$(dirname "$PERL_BIN")")
-          GCCE_WIN_DIR=$(winepath -w "$(dirname "$GCCE_BIN")")
-          TOOLS_WIN_DIR=$(winepath -w "$(dirname "$BLDMAKE_PL")")
+          BLD_REL_DIR=$(dirname "${BLD_INF#$WORK_WIN/}")
+          BLD_WIN_DIR="C:\\build_npsx\\$(echo "$BLD_REL_DIR" | sed 's|/|\\|g')"
 
-          echo "PERL_WIN_DIR=$PERL_WIN_DIR" >> "$GITHUB_ENV"
-          echo "GCCE_WIN_DIR=$GCCE_WIN_DIR" >> "$GITHUB_ENV"
-          echo "TOOLS_WIN_DIR=$TOOLS_WIN_DIR" >> "$GITHUB_ENV"
+          xvfb-run -a wine cmd /c "cd /d \"$BLD_WIN_DIR\" && bldmake bldfiles && abld build gcce urel"
+          wineserver -w
 
-      - name: Compile Project (bldmake & abld build gcce urel)
+      - name: Package & Sign SISX
         run: |
-          export PATH="/usr/lib/wine:$PATH"
-          C_DRIVE="$WINEPREFIX/drive_c"
+          set -e
+          WORK_WIN="$WINEPREFIX/drive_c/build_npsx"
+          OUT_DIR="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$OUT_DIR"
 
-          # Salin source code ke C:\project agar satu drive dengan EPOCROOT (\Symbian\SDK\)
-          rm -rf "$C_DRIVE/project"
-          mkdir -p "$C_DRIVE/project"
-          cp -r "$GITHUB_WORKSPACE"/. "$C_DRIVE/project/"
+          # Kumpulkan file .exe hasil build GCCE UREL
+          find "$WINEPREFIX/drive_c/Symbian/9.2/S60_3rd_FP1/epoc32/release/gcce/urel" \
+            -maxdepth 1 -type f -iname "*.exe" -exec cp {} "$OUT_DIR/" \; || true
 
-          GROUP_DIR=$(find "$C_DRIVE/project" -maxdepth 3 -type f -iname "bld.inf" -exec dirname {} \; | head -n 1)
-          if [ -z "$GROUP_DIR" ]; then
-            echo "::error::File bld.inf tidak ditemukan di dalam proyek!"
-            exit 1
-          fi
-
-          GROUP_WIN_DIR=$(winepath -w "$GROUP_DIR")
-
-          wine cmd /c "
-            set EPOCROOT=\Symbian\SDK\ &&
-            set PATH=${PERL_WIN_DIR};${GCCE_WIN_DIR};${TOOLS_WIN_DIR};C:\windows\system32;C:\windows &&
-            cd /d ${GROUP_WIN_DIR} &&
-            bldmake bldfiles &&
-            abld build gcce urel
-          "
-          /usr/lib/wine/wineserver -w || true
-
-      - name: Package & Sign SIS/SISX
-        run: |
-          export PATH="/usr/lib/wine:$PATH"
-          C_DRIVE="$WINEPREFIX/drive_c"
-          mkdir -p "$GITHUB_WORKSPACE/release"
-
-          PKG_FILE=$(find "$C_DRIVE/project" -maxdepth 3 -type f -iname "*.pkg" | head -n 1)
+          PKG_FILE=$(find "$WORK_WIN" -maxdepth 3 -iname "*.pkg" | head -n 1)
           if [ -n "$PKG_FILE" ]; then
-            PKG_DIR=$(dirname "$PKG_FILE")
+            PKG_REL_DIR=$(dirname "${PKG_FILE#$WORK_WIN/}")
             PKG_NAME=$(basename "$PKG_FILE")
-            BASE_NAME="${PKG_NAME%.*}"
-            PKG_WIN_DIR=$(winepath -w "$PKG_DIR")
+            PKG_WIN_DIR="C:\\build_npsx\\$(echo "$PKG_REL_DIR" | sed 's|/|\\|g')"
+            SIS_BASE="${PKG_NAME%.*}"
 
-            # Buat sertifikat self-signed otomatis jika belum tersedia
-            if [ ! -f "$PKG_DIR/cert.cer" ] || [ ! -f "$PKG_DIR/key.pem" ]; then
-              openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
-                -keyout "$PKG_DIR/key.pem" \
-                -out "$PKG_DIR/cert.cer" \
-                -subj "/CN=SymbianDeveloper"
-            fi
+            xvfb-run -a wine cmd /c "cd /d \"$PKG_WIN_DIR\" && makesis \"$PKG_NAME\" \"${SIS_BASE}.sis\" && makekeys -cert -len 2048 -dname \"CN=N-PSX OU=Dev O=StellarDragon C=ID\" dev.key dev.cer && signsis \"${SIS_BASE}.sis\" \"${SIS_BASE}.sisx\" dev.cer dev.key"
+            wineserver -w
 
-            wine cmd /c "
-              set EPOCROOT=\Symbian\SDK\ &&
-              set PATH=${PERL_WIN_DIR};${GCCE_WIN_DIR};${TOOLS_WIN_DIR};C:\windows\system32;C:\windows &&
-              cd /d ${PKG_WIN_DIR} &&
-              makesis ${PKG_NAME} ${BASE_NAME}.sis &&
-              signsis ${BASE_NAME}.sis ${BASE_NAME}.sisx cert.cer key.pem
-            "
-            /usr/lib/wine/wineserver -w || true
-
-            find "$PKG_DIR" -maxdepth 1 \( -iname "*.sis" -o -iname "*.sisx" \) -exec cp {} "$GITHUB_WORKSPACE/release/" \;
+            find "$(dirname "$PKG_FILE")" -maxdepth 1 -type f \( -iname "*.sis" -o -iname "*.sisx" \) -exec cp {} "$OUT_DIR/" \;
           fi
 
-          # Salin juga binary .exe / .app / .dll hasil kompilasi sebagai cadangan
-          find "$C_DRIVE/Symbian/SDK/epoc32/release/gcce/urel" -maxdepth 1 -type f \( -iname "*.exe" -o -iname "*.app" -o -iname "*.dll" \) -exec cp {} "$GITHUB_WORKSPACE/release/" \; 2>/dev/null || true
-
-          if [ -z "$(ls -A "$GITHUB_WORKSPACE/release")" ]; then
-            echo "::error::Tidak ada file output (.sis/.sisx/.exe) yang dihasilkan!"
-            exit 1
-          fi
+          ls -lh "$OUT_DIR"
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: symbian-s60-gcce-build
-          path: release/*
+          name: N-PSX-S60v3-GCCE
+          path: dist/
+          if-no-files-found: error
