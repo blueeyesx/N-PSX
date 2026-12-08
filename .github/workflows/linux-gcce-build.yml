@@ -231,6 +231,31 @@ jobs:
           print(f"Patched {count} e32plat platform rejection(s)")
           PY
           grep -n -C 3 'Platform.*not supported' "$E32PLAT" | sed -n '1,80p' || true
+          # CheckSource.pm references a helper missing from this SDK's Cl_bpabi module.
+          # CC_INSTALL_PATH is already configured for GCCE, so use it directly.
+          CHECK_SOURCE="$(find "$EPOC32/tools" -type f -iname 'CheckSource.pm' -print -quit)"
+          if [ -z "$CHECK_SOURCE" ]; then
+            echo "Could not locate SDK CheckSource.pm"
+            find "$EPOC32" -iname '*CheckSource*' -print | sed -n '1,80p'
+            exit 1
+          fi
+          python3 - "$CHECK_SOURCE" <<'PY'
+          from pathlib import Path
+          import re, sys
+          p = Path(sys.argv[1])
+          s = p.read_text(errors="replace")
+          pattern = r'Cl_bpabi::GCCInstallPath\s*\(\s*\)'
+          updated, count = re.subn(pattern, r"$ENV{'CC_INSTALL_PATH'}", s)
+          if count < 1:
+              lines = s.splitlines()
+              for i, line in enumerate(lines):
+                  if "GCCInstallPath" in line:
+                      print("\n".join(f"{n+1}: {lines[n]}" for n in range(max(0, i-5), min(len(lines), i+6))))
+              raise SystemExit("Could not patch missing Cl_bpabi::GCCInstallPath helper")
+          p.write_text(updated)
+          print(f"Patched {count} missing GCCInstallPath call(s) in {p}")
+          PY
+          grep -n -C 5 'CC_INSTALL_PATH\|GCCInstallPath' "$CHECK_SOURCE" | sed -n '1,80p'
           echo "=== makmake GCCE validation source ==="
           grep -n -C 10 -i "not supported\|SupportedPlats\|Plat_List" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makmake.pl" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm" | sed -n "1,220p" || true
           echo "=== makmake scripts ==="
