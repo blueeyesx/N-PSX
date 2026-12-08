@@ -103,31 +103,85 @@ jobs:
             echo "ERROR: File arsip SDK S60v3 utama tidak ditemukan di release $RELEASE_TAG!"
             exit 1
           fi
+          echo "File SDK terdeteksi: $(basename "$SDK_ARCHIVE")"
 
-          mkdir -p "$SYMBIAN_BASE/sdk_tmp"
-          7z x "$SDK_ARCHIVE" -o"$SYMBIAN_BASE/sdk_tmp" -y > /dev/null
+          mkdir -p "$SYMBIAN_BASE/sdk_tmp/step1"
+          7z x "$SDK_ARCHIVE" -o"$SYMBIAN_BASE/sdk_tmp/step1" -y > /dev/null || unzip -q "$SDK_ARCHIVE" -d "$SYMBIAN_BASE/sdk_tmp/step1" || true
 
-          if [ -z "$(find "$SYMBIAN_BASE/sdk_tmp" -maxdepth 4 -type d -iname "epoc32")" ]; then
-            SDK_MSI=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "*.msi" | head -n 1)
-            SDK_CAB=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "data1.cab" | head -n 1)
-            if [ -n "$SDK_MSI" ]; then
-              msiextract -C "$SYMBIAN_BASE/sdk_tmp/extracted" "$SDK_MSI" > /dev/null
-            elif [ -n "$SDK_CAB" ]; then
-              unshield -d "$SYMBIAN_BASE/sdk_tmp/extracted" x "$SDK_CAB" > /dev/null
+          # Jika bldmake.bat belum terlihat langsung, bongkar installer (.exe / .msi / .cab / .zip) di dalamnya
+          if [ -z "$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "bldmake.bat")" ]; then
+            echo "Membongkar installer di dalam arsip SDK..."
+            find "$SYMBIAN_BASE/sdk_tmp/step1" -type f \( -iname "*.exe" -o -iname "*.zip" -o -iname "*.7z" \) | while read -r INNER_PKG; do
+              echo "Mengekstrak: $(basename "$INNER_PKG")"
+              mkdir -p "$SYMBIAN_BASE/sdk_tmp/unpacked"
+              7z x "$INNER_PKG" -o"$SYMBIAN_BASE/sdk_tmp/unpacked" -y > /dev/null || true
+              cabextract -q -d "$SYMBIAN_BASE/sdk_tmp/unpacked" "$INNER_PKG" 2>/dev/null || true
+              innoextract -s -d "$SYMBIAN_BASE/sdk_tmp/unpacked" "$INNER_PKG" 2>/dev/null || true
+            done
+
+            find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "data1.cab" | while read -r SDK_CAB; do
+              echo "Mengekstrak InstallShield CAB: $(basename "$SDK_CAB")"
+              unshield -d "$SYMBIAN_BASE/sdk_tmp/unshield_out" x "$SDK_CAB" > /dev/null || true
+            done
+
+            find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "*.cab" ! -iname "data*.cab" | while read -r OTHER_CAB; do
+              cabextract -q -d "$SYMBIAN_BASE/sdk_tmp/cab_out" "$OTHER_CAB" 2>/dev/null || true
+            done
+
+            find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "*.msi" | while read -r SDK_MSI; do
+              echo "Mengekstrak MSI SDK: $(basename "$SDK_MSI")"
+              msiextract -C "$SYMBIAN_BASE/sdk_tmp/msi_out" "$SDK_MSI" > /dev/null || true
+            done
+          fi
+
+          # Fallback jika installer SDK adalah InstallShield self-extracting wrapper
+          if [ -z "$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "bldmake.bat")" ]; then
+            SDK_SETUP_EXE=$(find "$SYMBIAN_BASE/sdk_tmp/step1" -type f -iname "*.exe" | head -n 1)
+            if [ -n "$SDK_SETUP_EXE" ]; then
+              echo "Menjalankan silent installer SDK via Wine: $(basename "$SDK_SETUP_EXE")"
+              timeout 120s xvfb-run -a wine "$SDK_SETUP_EXE" /s /v"/qn INSTALLDIR=C:\\Symbian\\9.2\\S60_3rd_FP1" || true
+              wineserver -k || true
+
+              find "$C_DRIVE" -type f -iname "data1.cab" | while read -r WINE_CAB; do
+                unshield -d "$SYMBIAN_BASE/sdk_tmp/wine_unshield" x "$WINE_CAB" > /dev/null || true
+              done
+              find "$C_DRIVE" -type f -iname "*.msi" | while read -r WINE_MSI; do
+                msiextract -C "$SYMBIAN_BASE/sdk_tmp/wine_msi" "$WINE_MSI" > /dev/null || true
+              done
             fi
           fi
 
-          EPOC_PARENT=$(find "$SYMBIAN_BASE/sdk_tmp" -type d -iname "epoc32" -exec dirname {} \; | head -n 1)
-          if [ -n "$EPOC_PARENT" ]; then
-            cp -r --update=none "$EPOC_PARENT"/* "$SDK_DIR/"
-          else
-            cp -r --update=none "$SYMBIAN_BASE/sdk_tmp"/* "$SDK_DIR/"
+          # Cari bldmake.bat untuk memastikan struktur epoc32\tools valid
+          BLDMAKE_TMP=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "bldmake.bat" | head -n 1)
+          if [ -n "$BLDMAKE_TMP" ]; then
+            # .../epoc32/tools/bldmake.bat -> ambil folder induk dari epoc32
+            EPOC_PARENT=$(dirname "$(dirname "$(dirname "$BLDMAKE_TMP")")")
+            cp -rf "$EPOC_PARENT"/* "$SDK_DIR/"
+          fi
+
+          # Jika SDK terpasang langsung ke C:\ oleh installer Wine di luar $SDK_DIR
+          if [ ! -f "$SDK_DIR/epoc32/tools/bldmake.bat" ]; then
+            BLDMAKE_CDRIVE=$(find "$C_DRIVE" -type f -iname "bldmake.bat" | head -n 1)
+            if [ -n "$BLDMAKE_CDRIVE" ]; then
+              EPOC_PARENT_C=$(dirname "$(dirname "$(dirname "$BLDMAKE_CDRIVE")")")
+              if [ "$EPOC_PARENT_C" != "$SDK_DIR" ]; then
+                cp -rf "$EPOC_PARENT_C"/* "$SDK_DIR/"
+              fi
+            fi
+          fi
+
+          if [ ! -f "$SDK_DIR/epoc32/tools/bldmake.bat" ]; then
+            echo "ERROR: epoc32/tools/bldmake.bat tidak ditemukan! Isi sdk_tmp:"
+            find "$SYMBIAN_BASE/sdk_tmp" -maxdepth 3
+            exit 1
           fi
           rm -rf "$SYMBIAN_BASE/sdk_tmp"
 
+          # Gabungkan file plugin SDK (FP1 / OpenGL ES) ke direktori SDK utama
           find "$SYMBIAN_BASE/downloads" -type f -iname "*plugin*" | while read -r PLUGIN_ARCHIVE; do
+            echo "Menggabungkan plugin SDK: $(basename "$PLUGIN_ARCHIVE")"
             mkdir -p "$SYMBIAN_BASE/plugin_tmp"
-            7z x "$PLUGIN_ARCHIVE" -o"$SYMBIAN_BASE/plugin_tmp" -y > /dev/null
+            7z x "$PLUGIN_ARCHIVE" -o"$SYMBIAN_BASE/plugin_tmp" -y > /dev/null || true
             PLUGIN_EPOC=$(find "$SYMBIAN_BASE/plugin_tmp" -type d -iname "epoc32" -exec dirname {} \; | head -n 1)
             if [ -n "$PLUGIN_EPOC" ]; then
               cp -rf "$PLUGIN_EPOC"/* "$SDK_DIR/"
@@ -173,7 +227,6 @@ jobs:
             echo "ERROR: File CSL ARM GCCE tidak ditemukan di release $RELEASE_TAG!"
             exit 1
           fi
-          echo "File GCCE terdeteksi: $(basename "$GCCE_FILE")"
 
           mkdir -p "$SYMBIAN_BASE/gcce_tmp/step1"
           if [[ "${GCCE_FILE,,}" == *.exe ]]; then
@@ -184,7 +237,6 @@ jobs:
 
           INSTALLER_EXE=$(find "$SYMBIAN_BASE/gcce_tmp/step1" -type f -iname "*.exe" ! -iname "arm-none-symbianelf-g++.exe" | head -n 1)
           if [ -n "$INSTALLER_EXE" ]; then
-            echo "Membongkar installer GCCE: $(basename "$INSTALLER_EXE")"
             mkdir -p "$SYMBIAN_BASE/gcce_tmp/exe_out"
             7z x "$INSTALLER_EXE" -o"$SYMBIAN_BASE/gcce_tmp/exe_out" -y > /dev/null || true
             cabextract -q -d "$SYMBIAN_BASE/gcce_tmp/exe_out" "$INSTALLER_EXE" 2>/dev/null || true
@@ -202,7 +254,6 @@ jobs:
           done
 
           if [ -z "$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe")" ] && [ -n "$INSTALLER_EXE" ]; then
-            echo "Menjalankan silent installer GCCE via Wine..."
             timeout 35s xvfb-run -a wine "$INSTALLER_EXE" /s /v"/qn INSTALLDIR=C:\\CSL_GCCE" || true
             wineserver -k || true
 
@@ -260,8 +311,8 @@ jobs:
           wine perl -v
           wine arm-none-symbianelf-g++ --version
 
-          # Pastikan bldmake, abld, dan makesis tersedia di epoc32\tools dan E32env.pm membaca EPOCROOT
-          wine cmd /c "where bldmake && where abld && where makesis"
+          # Verifikasi seluruh tool SDK (bldmake, make, makesis) dan E32env.pm
+          wine cmd /c "where bldmake.bat && where make.exe && where makesis.exe"
           wine perl -I"C:/Symbian/9.2/S60_3rd_FP1/epoc32/tools" -ME32env -e 'print "EPOCPath=" . $E32env::Data{EPOCPath} . "\n";'
 
       - name: Build Project (GCCE UREL)
