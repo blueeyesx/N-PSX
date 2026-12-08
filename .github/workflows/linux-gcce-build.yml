@@ -41,7 +41,6 @@ jobs:
             jq \
             ca-certificates
 
-          # Buat symlink wineserver ke PATH (Ubuntu 26.04 / Wine 10)
           WINESERVER_BIN=$(find /usr/lib -name wineserver 2>/dev/null | head -n 1)
           if [ -z "$WINESERVER_BIN" ]; then
             echo "ERROR: Binary wineserver tidak ditemukan!"
@@ -184,14 +183,12 @@ jobs:
             INSTALLER_EXE="$GCCE_FILE"
           else
             7z x "$GCCE_FILE" -o"$SYMBIAN_BASE/gcce_tmp" -y > /dev/null || true
-            # Ekstrak jika di dalamnya terdapat arsip .tar / .7z / .zip
             find "$SYMBIAN_BASE/gcce_tmp" -type f \( -iname "*.tar" -o -iname "*.7z" -o -iname "*.zip" \) | while read -r NESTED_ARC; do
               7z x "$NESTED_ARC" -o"$SYMBIAN_BASE/gcce_tmp/nested_out" -y > /dev/null || true
             done
             INSTALLER_EXE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.exe" ! -iname "arm-none-symbianelf*" | head -n 1)
           fi
 
-          # Metode A: Ekstraksi CLI langsung (7z, cabextract, innoextract, unshield, msiextract)
           if [ -n "$INSTALLER_EXE" ]; then
             echo "Membongkar installer GCCE secara langsung: $(basename "$INSTALLER_EXE")"
             mkdir -p "$SYMBIAN_BASE/gcce_tmp/cli_out"
@@ -210,13 +207,11 @@ jobs:
             msiextract -C "$SYMBIAN_BASE/gcce_tmp/msi_out" "$GCCE_MSI" > /dev/null || true
           done
 
-          # Metode B: Jika installer adalah InstallShield wrapper, jalankan di Wine agar mengekstrak payload ke folder Temp Wine
           if [ -z "$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe")" ] && [ -n "$INSTALLER_EXE" ]; then
             echo "Menjalankan installer GCCE di Wine untuk mengekstrak payload..."
             timeout 45s xvfb-run -a wine "$INSTALLER_EXE" /s /v"/qn INSTALLDIR=C:\\CSL_GCCE" || true
             wineserver -k || true
 
-            # Ambil payload CAB/MSI jika installer sempat mengekstraknya ke Temp Wine
             find "$C_DRIVE" -type f -iname "data1.cab" | while read -r WINE_CAB; do
               unshield -d "$SYMBIAN_BASE/gcce_tmp/wine_unshield" x "$WINE_CAB" > /dev/null || true
             done
@@ -242,22 +237,20 @@ jobs:
           echo "=== [5/5] Konfigurasi devices.xml & Environment Wine ==="
           DEVICES_DIR="$C_DRIVE/Program Files/Common Files/Symbian"
           mkdir -p "$DEVICES_DIR"
-          cat << 'EOF' > "$DEVICES_DIR/devices.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<devices version="1.0">
-  <device id="S60_3rd_FP1:com.nokia.s60" name="S60_3rd_FP1" default="yes">
-    <epocroot>C:\Symbian\9.2\S60_3rd_FP1</epocroot>
-    <toolsroot>C:\Symbian\9.2\S60_3rd_FP1</toolsroot>
-  </device>
-</devices>
-EOF
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<devices version="1.0">' \
+            '  <device id="S60_3rd_FP1:com.nokia.s60" name="S60_3rd_FP1" default="yes">' \
+            '    <epocroot>C:\Symbian\9.2\S60_3rd_FP1</epocroot>' \
+            '    <toolsroot>C:\Symbian\9.2\S60_3rd_FP1</toolsroot>' \
+            '  </device>' \
+            '</devices>' > "$DEVICES_DIR/devices.xml"
 
           WIN_PATH="C:\\Perl\\bin;${GCCE_BIN_WIN};C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\tools;C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\gcc\\bin;C:\\windows\\system32;C:\\windows"
           xvfb-run -a wine reg add "HKCU\\Environment" /v Path /t REG_EXPAND_SZ /d "$WIN_PATH" /f
           xvfb-run -a wine reg add "HKCU\\Environment" /v EPOCROOT /t REG_SZ /d "\\Symbian\\9.2\\S60_3rd_FP1\\" /f
           wineserver -w
 
-          # Ekspor WINEPATH & EPOCROOT ke environment langkah berikutnya agar pasti terbaca oleh wine cmd
           echo "WINEPATH=$WIN_PATH" >> "$GITHUB_ENV"
           echo 'EPOCROOT=\Symbian\9.2\S60_3rd_FP1\' >> "$GITHUB_ENV"
 
