@@ -208,3 +208,20 @@ r_u32 CSpu::DmaRead()
     r_u32 w = 0; for (int k = 0; k < 4; k++) w |= (r_u32)iRam[(iXferAddr + k) & 0x7FFFF] << (8 * k);
     iXferAddr = (iXferAddr + 4) & 0x7FFFF; return w;
     }
+
+// ---------------- save / load state ----------------
+void CSpu::SaveState(CStateWriter& w) const
+    {
+    r_u32 misc[8] = { iEndx, iXferAddr, iIrqPending ? 1u : 0u, iIrqFlag ? 1u : 0u, iAcc, 0, 0, 0 };
+    w.Section("SREG", iReg, (r_u32)sizeof(iReg)); w.Section("SVOC", iVoice, (r_u32)sizeof(iVoice)); w.Section("SMSC", misc, (r_u32)sizeof(misc));
+    w.Section("SPUR", iRam, 0x80000);
+    }
+bool CSpu::LoadState(const CStateReader& r)
+    {
+    if (!r.Has("SREG", (r_u32)sizeof(iReg)) || !r.Has("SVOC", (r_u32)sizeof(iVoice)) || !r.Has("SMSC", 8 * 4) || !r.Has("SPUR", 0x80000)) return false;
+    r_u32 misc[8]; r.Copy("SMSC", misc, sizeof(misc));
+    r.Copy("SREG", iReg, (r_u32)sizeof(iReg)); r.Copy("SVOC", iVoice, (r_u32)sizeof(iVoice)); r.Copy("SPUR", iRam, 0x80000);
+    iEndx = misc[0]; iXferAddr = misc[1]; iIrqPending = misc[2] != 0; iIrqFlag = misc[3] != 0; iAcc = misc[4];
+    iHead = iTail = 0;                                   // buffer audio keluaran dikosongkan
+    return true;
+    }

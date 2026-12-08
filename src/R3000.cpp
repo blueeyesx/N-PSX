@@ -1,5 +1,6 @@
 #include "R3000.h"
 #include "Gte.h"
+#include "StateIO.h"
 
 static inline r_u32 SignExt16(r_u32 v) { return (r_u32)(r_s32)(r_s16)(v & 0xFFFF); }
 
@@ -286,4 +287,19 @@ void CR3000::Execute(r_u32 op)
                      MemWrite(a, iGte->ReadData((int)rt), 4); } break;                                          // SWC2
         default: Exception(10); break;                                                                          // reserved instruction
         }
+    }
+
+// ---------------- save / load state ----------------
+void CR3000::SaveState(CStateWriter& w) const
+    {
+    r_u32 instr[2] = { (r_u32)iInstrTotal, (r_u32)(iInstrTotal >> 32) };
+    w.Section("CPU0", &s, (r_u32)sizeof(TR3000State)); w.Section("CPUI", instr, 8);
+    }
+bool CR3000::LoadState(const CStateReader& r)
+    {
+    if (!r.Has("CPU0", (r_u32)sizeof(TR3000State)) || !r.Has("CPUI", 8)) return false;
+    r_u32 instr[2]; r.Copy("CPUI", instr, 8); r.Copy("CPU0", &s, (r_u32)sizeof(TR3000State));
+    iInstrTotal = (r_u64)instr[0] | ((r_u64)instr[1] << 32);
+    iLr = 0; iLv = 0; iIrqCheck = true; FlushBlocks();
+    return true;
     }

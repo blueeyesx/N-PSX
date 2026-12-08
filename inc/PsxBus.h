@@ -17,6 +17,10 @@ public:
     CCdrom& Cd() { return iCd; }
     CSpu&   Spu() { return iSpu; }
     CMdec&  Mdec() { return iMdec; }
+    // Save/load state seluruh mesin (CPU, RAM, bus, CD-ROM, SPU, MDEC). GPU + VRAM disimpan oleh pemilik. Disc dan kartu memori TIDAK ikut.
+    void    SaveState(CStateWriter& aW) const;
+    bool    ValidateState(const CStateReader& aR) const;          // periksa semua bagian ada & ukurannya cocok SEBELUM memuat
+    bool    LoadState(const CStateReader& aR);
     CMemCard& Card(int aSlot) { return iCard[aSlot & 1]; }
     int iDbgPad, iDbgCard[2], iDbgNoDev;                     // diagnosis: jumlah transaksi pad / kartu / tanpa perangkat
     void    SetCardPresent(int aSlot, bool aOn) { iCardPresent[aSlot & 1] = aOn; }

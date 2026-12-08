@@ -477,8 +477,8 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
                 ShowToast(msg);
                 }
             else if (k == _L8("storage"))     ui.CycleDrive();
-            else if (k == _L8("save_state"))  StateSave(ui.Fs(), *iCore, iSlot);
-            else if (k == _L8("load_state"))  StateLoad(ui.Fs(), *iCore, iSlot);
+            else if (k == _L8("save_state"))  { const TInt e = StateSave(ui.Fs(), *iCore, iSlot); TBuf<80> m(ui.I18n().T(e == KErrNone ? _L8("state_saved") : _L8("state_failed"))); if (e) m.AppendFormat(_L(" (%d)"), e); ShowToast(m); }
+            else if (k == _L8("load_state"))  { const TInt e = StateLoad(ui.Fs(), *iCore, iSlot); ReleaseKeys(); TBuf<80> m(ui.I18n().T(e == KErrNone ? _L8("state_loaded") : _L8("state_failed"))); if (e) m.AppendFormat(_L(" (%d)"), e); ShowToast(m); }
             else if (k == _L8("cheats"))      { RArray<TUint32> a; RArray<TUint16> v;
                                                 CheatsLoad(ui.Fs(), iCore->GameName(), a, v); iCore->SetCheats(a, v); a.Close(); v.Close(); }
             else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }

@@ -31,3 +31,6 @@ cpu_mode=CPU mode
 cpu_interp=Interpreter
 cpu_blocks=Block cache (fast)
 cpu_dynarec=ARM dynarec (not available)
+state_saved=State saved
+state_loaded=State loaded
+state_failed=State failed

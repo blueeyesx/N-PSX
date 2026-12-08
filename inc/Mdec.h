@@ -4,6 +4,7 @@
 #ifndef MDEC_H
 #define MDEC_H
 #include "R3000.h"
+#include "StateIO.h"
 
 class CMdec
     {
@@ -16,6 +17,8 @@ public:
     void  WriteControl(r_u32 aVal);     // 0x1F801824 tulis: bit31 reset, bit30 aktifkan DMA masuk, bit29 aktifkan DMA keluar
     int   iDbgCmds, iDbgMacroblocks;    // statistik diagnosis
     int   OutWords() const { return (iHead - iTail + KFifo) % KFifo; }
+    void  SaveState(CStateWriter& aW) const;
+    bool  LoadState(const CStateReader& aR);
     enum { KFifo = 32768 };             // kapasitas FIFO keluaran (kata)
 private:
     void  Halfword(r_u32 aHw);          // satu halfword aliran run/level

@@ -28,6 +28,7 @@ struct TR3000State
     };
 
 class CGte;
+class CStateWriter; class CStateReader;
 class CR3000
     {
 public:
@@ -46,6 +47,8 @@ public:
     // Cache blok instruksi (terdekode). Bawaan MATI agar Run(n) tepat n instruksi; CPsxBus menyalakannya.
     // aExact=true: tidak pernah melampaui n instruksi (dipakai uji ekivalensi); false: boleh melampaui sampai satu blok (lebih cepat).
     void  SetBlockMode(bool aOn, bool aExact = false) { iUseBlocks = aOn; iBlockExact = aExact; FlushBlocks(); }
+    void  SaveState(CStateWriter& aW) const;
+    bool  LoadState(const CStateReader& aR);
     void  FlushBlocks();                                // buang semua blok (mis. setelah memuat state / mengganti RAM)
     void  InvalidateRam(r_u32 aOff, r_u32 aLen);        // wajib dipanggil bila RAM berubah di luar CPU (DMA, cheat)
 

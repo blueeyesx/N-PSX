@@ -31,3 +31,6 @@ cpu_mode=Mode CPU
 cpu_interp=Interpreter
 cpu_blocks=Cache blok (cepat)
 cpu_dynarec=Dynarec ARM (belum tersedia)
+state_saved=State tersimpan
+state_loaded=State dimuat
+state_failed=Gagal memproses state

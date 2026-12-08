@@ -2,6 +2,7 @@
 #ifndef CDROM_H
 #define CDROM_H
 #include "R3000.h"
+#include "StateIO.h"
 
 // Sumber byte untuk citra disc (di Symbian dibungkus RFile; di PC bisa memori/FILE)
 class IFileReader
@@ -42,6 +43,8 @@ public:
     void  WriteReg(int aReg, r_u32 aVal);
     void  Advance(r_u32 aCycles);                   // majukan waktu (satuan siklus CPU)
     r_u32 ReadDataWord();                           // untuk DMA kanal 3
+    void  SaveState(CStateWriter& aW) const;
+    bool  LoadState(const CStateReader& aR);        // disc & sink IRQ tetap yang terpasang (tidak ikut state)
     // statistik untuk diagnosis (tidak memengaruhi emulasi)
     int   iDbgCmd[64]; int iDbgSectors; int iDbgLastCmd; int iDbgLastLoc;
 private:

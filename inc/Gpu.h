@@ -2,6 +2,7 @@
 #ifndef GPU_H
 #define GPU_H
 #include "R3000.h"
+#include "StateIO.h"
 
 class CGpu
     {
@@ -15,6 +16,8 @@ public:
     void  DisplaySize(int& aW, int& aH) const;
     // Ubah area tampil menjadi RGB565 (stride dalam piksel). Hitam bila tampilan dimatikan.
     void  Convert(r_u16* aOut, int aStride) const;
+    void  SaveState(CStateWriter& aW) const;      // keadaan internal (VRAM disimpan terpisah oleh pemilik)
+    bool  LoadState(const CStateReader& aR);
 
 private:
     struct V { int x, y, r, g, b, u, v; };

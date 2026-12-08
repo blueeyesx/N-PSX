@@ -22,7 +22,7 @@ SYSTEMINCLUDE   \epoc32\include \epoc32\include\libc
 
 LIBRARY euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib
 LIBRARY efsrv.lib estor.lib bafl.lib fbscli.lib bitgdi.lib gdi.lib
-LIBRARY libgles_cm.lib
+LIBRARY libEGL.lib libGLESv1_CM.lib
 LIBRARY esock.lib insock.lib commdb.lib bluetooth.lib btmanclient.lib
 LIBRARY imageconversion.lib bitmaptransforms.lib sendui.lib mediaclientaudiostream.lib
 LIBRARY RRSensorApi.lib

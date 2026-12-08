@@ -218,27 +218,34 @@ void CPsxCore::RunFrame()
     iSink.PresentFrame(iFrame, texW, texH, w, h);
     }
 
-// Layout state: "PSXS" + versi(2) + keadaan CPU + RAM 2 MB + VRAM 1 MB  (TODO: register GPU/DMA/SPU ikut disimpan)
+// State lengkap (format v3): "PSXS" + versi (4 byte) + bagian bersekat (StateIO.h):
+// CPU, bus (joypad, timer, DMA MDEC), CD-ROM, SPU (+RAM suara), MDEC, RAM utama, GPU, VRAM, waktu VBLANK.
+// TIDAK ikut: disc yang terpasang, isi memory card (.mcr), buffer audio keluaran.
+void CPsxCore::ComposeState(CStateWriter& w)
+    {
+    iCpu->SaveState(w); iGpu->SaveState(w);
+    w.Section("VRAM", iVram, KVramBytes);
+    r_u32 core[2] = { (r_u32)iVblankAcc, 0 }; w.Section("CORE", core, 8);
+    }
+
 TInt CPsxCore::SaveState(RBuf8& aOut)
     {
-    const TInt cpuBytes = (TInt)CR3000::StateBytes();
-    TInt err = aOut.Create(8 + cpuBytes + KRamBytes + KVramBytes); if (err) return err;
-    aOut.Append(_L8("PSXS")); TUint32 ver = 2; aOut.Append((TUint8*)&ver, 4);
-    aOut.Append((const TUint8*)&iCpu->s, cpuBytes);
-    aOut.Append(iRam, KRamBytes);
-    aOut.Append((const TUint8*)iVram, KVramBytes);
+    CStateWriter probe(NULL); ComposeState(probe);                                       // tahap 1: ukur
+    const TInt total = 8 + (TInt)probe.Size();
+    TInt err = aOut.Create(total); if (err) return err;
+    aOut.SetLength(total); TUint8* p = (TUint8*)aOut.Ptr();
+    p[0] = 'P'; p[1] = 'S'; p[2] = 'X'; p[3] = 'S'; p[4] = 3; p[5] = p[6] = p[7] = 0;
+    CStateWriter w(p + 8); ComposeState(w);                                              // tahap 2: tulis
     return KErrNone;
     }
 
 TInt CPsxCore::LoadState(const TDesC8& aIn)
     {
-    const TInt cpuBytes = (TInt)CR3000::StateBytes();
-    if (aIn.Length() != 8 + cpuBytes + KRamBytes + KVramBytes || aIn.Left(4) != _L8("PSXS")) return KErrCorrupt;
-    const TUint8* p = aIn.Ptr() + 4;
-    if (*(const TUint32*)p != 2) return KErrNotSupported; p += 4;
-    Mem::Copy(&iCpu->s, p, cpuBytes); p += cpuBytes;
-    Mem::Copy(iRam, p, KRamBytes);    p += KRamBytes;
-    Mem::Copy(iVram, p, KVramBytes);
-    iCpu->FlushBlocks();                              // RAM diganti: buang cache blok
+    if (aIn.Length() < 8 || aIn[0] != 'P' || aIn[1] != 'S' || aIn[2] != 'X' || aIn[3] != 'S') return KErrCorrupt;
+    if (aIn[4] != 3) return KErrNotSupported;                                            // state format lama (v2) tidak lengkap: tidak dimuat
+    CStateReader r(aIn.Ptr() + 8, (r_u32)(aIn.Length() - 8));
+    if (!iCpu->ValidateState(r) || !r.Has("GPU0", (r_u32)sizeof(CGpu)) || !r.Has("VRAM", (r_u32)KVramBytes) || !r.Has("CORE", 8)) return KErrCorrupt;   // periksa semua bagian dulu
+    iCpu->LoadState(r); iGpu->LoadState(r); r.Copy("VRAM", iVram, (r_u32)KVramBytes);
+    r_u32 core[2]; r.Copy("CORE", core, 8); iVblankAcc = (TInt)core[0];
     return KErrNone;
     }

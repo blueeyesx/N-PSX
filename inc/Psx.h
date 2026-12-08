@@ -102,6 +102,7 @@ private:
     CPsxCore(RFs& aFs, MPsxVideoSink& aSink);
     void ConstructL();
     void CloseDisc();
+    void ComposeState(CStateWriter& aW);
     void LoadCards();            // memcard1.mcr / memcard2.mcr dari folder PSX (gambar mentah 128 KB)
     void SaveCards();            // tulis kartu yang berubah
     RFs& iFs;

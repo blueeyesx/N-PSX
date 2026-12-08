@@ -178,3 +178,18 @@ void CMdec::OutputMacroblock()
     r_u8 bytes[768]; for (int i = 0; i < 256; i++) { bytes[i * 3] = (r_u8)rgb[i][0]; bytes[i * 3 + 1] = (r_u8)rgb[i][1]; bytes[i * 3 + 2] = (r_u8)rgb[i][2]; }
     for (int i = 0; i < 768; i += 4) PushWord(bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | ((r_u32)bytes[i + 3] << 24));
     }
+
+// ---------------- save / load state ----------------
+void CMdec::SaveState(CStateWriter& w) const
+    {
+    w.Section("MDEC", this, (r_u32)sizeof(CMdec));
+    w.Section("MFIF", iFifo, OutWords() > 0 ? (r_u32)(KFifo * 4) : 0u);          // isi FIFO hanya bila ada data keluaran
+    }
+bool CMdec::LoadState(const CStateReader& r)
+    {
+    if (!r.Has("MDEC", (r_u32)sizeof(CMdec))) return false;
+    r_u32* keep = iFifo; r.Copy("MDEC", this, (r_u32)sizeof(CMdec)); iFifo = keep;
+    r_u32 n; const r_u8* p = r.Find("MFIF", n);
+    if (p && n == (r_u32)(KFifo * 4)) StateCopy(iFifo, p, n); else { iHead = iTail = 0; }
+    return true;
+    }

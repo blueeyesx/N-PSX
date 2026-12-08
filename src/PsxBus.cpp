@@ -1,4 +1,5 @@
 #include "PsxBus.h"
+#include "StateIO.h"
 #ifdef NPSX_CD_TRACE
 #include <stdio.h>
 #endif
@@ -316,4 +317,39 @@ void CPsxBus::ServiceMdecOut()
         SetIo32(regs, iMdecOutAddr); SetIo32(regs + 8, Io32(regs + 8) & ~((1u << 24) | (1u << 28)));
         DmaDone(1);
         }
+    }
+
+// ---------------- save / load state ----------------
+void CPsxBus::SaveState(CStateWriter& w) const
+    {
+    CR3000::SaveState(w);
+    r_u32 b[64]; for (int i = 0; i < 64; i++) b[i] = 0;
+    b[0] = iPad[0]; b[1] = iPad[1]; b[2] = iJoyCtrl; b[3] = iJoyMode; b[4] = iJoyBaud; b[5] = iJoyRx; b[6] = iJoyRxFull; b[7] = iJoyIrq; b[8] = (r_u32)iPadStep;
+    b[9] = (r_u32)iJoyTxCnt; b[10] = (r_u32)iJoyAckCnt; b[11] = (r_u32)iJoyAckPulse; b[12] = iJoyPendRx; b[13] = iJoyPendAck; b[14] = iJoyAckLvl; b[15] = (r_u32)iJoyDev;
+    b[16] = iMdecOutOn; b[17] = iMdecOutAddr; b[18] = (r_u32)iMdecOutLeft; b[19] = (r_u32)iMdecOutStep;
+    for (int i = 0; i < 3; i++) { r_u32* t = b + 20 + i * 7; t[0] = iTmr[i].cnt; t[1] = iTmr[i].target; t[2] = iTmr[i].mode; t[3] = iTmr[i].frac; t[4] = iTmr[i].armed; t[5] = iTmr[i].reached; t[6] = iTmr[i].wrapped; }
+    w.Section("BUS0", b, sizeof(b));
+    iCd.SaveState(w); iSpu.SaveState(w); iMdec.SaveState(w);
+    w.Section("RAM0", iRam, 0x200000);
+    }
+
+bool CPsxBus::ValidateState(const CStateReader& r) const
+    {
+    return r.Has("CPU0", (r_u32)sizeof(TR3000State)) && r.Has("CPUI", 8) && r.Has("BUS0", 64 * 4) && r.Has("CD00", (r_u32)sizeof(CCdrom))
+        && r.Has("SREG", 0x200) && r.Has("SMSC", 32) && r.Has("SPUR", 0x80000) && r.Has("MDEC", (r_u32)sizeof(CMdec)) && r.Has("RAM0", 0x200000);
+    }
+
+bool CPsxBus::LoadState(const CStateReader& r)
+    {
+    if (!ValidateState(r)) return false;
+    if (!CR3000::LoadState(r)) return false;
+    r_u32 b[64]; r.Copy("BUS0", b, sizeof(b));
+    iPad[0] = (r_u16)b[0]; iPad[1] = (r_u16)b[1]; iJoyCtrl = (r_u16)b[2]; iJoyMode = (r_u16)b[3]; iJoyBaud = (r_u16)b[4]; iJoyRx = (r_u8)b[5]; iJoyRxFull = b[6] != 0; iJoyIrq = b[7] != 0; iPadStep = (int)b[8];
+    iJoyTxCnt = (r_s32)b[9]; iJoyAckCnt = (r_s32)b[10]; iJoyAckPulse = (r_s32)b[11]; iJoyPendRx = (r_u8)b[12]; iJoyPendAck = b[13] != 0; iJoyAckLvl = b[14] != 0; iJoyDev = (int)b[15];
+    iMdecOutOn = b[16] != 0; iMdecOutAddr = b[17]; iMdecOutLeft = (r_s32)b[18]; iMdecOutStep = (r_s32)b[19];
+    for (int i = 0; i < 3; i++) { const r_u32* t = b + 20 + i * 7; iTmr[i].cnt = t[0]; iTmr[i].target = t[1]; iTmr[i].mode = t[2]; iTmr[i].frac = t[3]; iTmr[i].armed = t[4] != 0; iTmr[i].reached = t[5] != 0; iTmr[i].wrapped = t[6] != 0; }
+    iCd.LoadState(r); iSpu.LoadState(r); iMdec.LoadState(r);
+    r.Copy("RAM0", iRam, 0x200000);
+    FlushBlocks();
+    return true;
     }

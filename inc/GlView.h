@@ -63,7 +63,6 @@ private:
     TInt iSlot;
     CInputMap iKeys;
     TInt iMapSel; TBool iMapWait;
-    TBuf<80> iToast; TInt iToastTicks; // pesan singkat di bawah layar
-    TInt iTexW, iTexH, iDispW, iDispH; // ukuran tekstur layar game dan area tampil
+    TBuf<80> iToast; TInt iToastTicks;              // pesan singkat di bawah layar    TInt iTexW, iTexH, iDispW, iDispH;   // ukuran tekstur layar game & area tampil
     };
 #endif

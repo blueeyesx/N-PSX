@@ -17,7 +17,7 @@ Belum terbukti:
 - Menu dengan wallpaper bergerak/bisa diganti, pustaka game (daftar atau grid 2x2/2x3/3x3/3x4) dengan cover box art dan info game
 - Orientasi: Portrait / Landscape / Landscape Flip / Auto (sensor; hanya N95 & N95 8GB)
 - Pemetaan tombol keypad -> tombol PS1 yang bisa diubah (keymap.ini), rotasi D-pad
-- Save/Load state, cheat (.cht), memory card (.mcr), bahasa Inggris/Indonesia, kirim log (Bluetooth/e-mail), pemilihan drive/folder BIOS dan game
+- Save/Load state lengkap (CPU, GPU, SPU, CD-ROM, timer, DMA, MDEC), cheat (.cht), memory card (.mcr), bahasa Inggris/Indonesia, kirim log (Bluetooth/e-mail), pemilihan drive/folder BIOS dan game
 - Multiplayer Wi-Fi (TCP, lockstep) dan Bluetooth (kerangka)
 - Mode CPU (menu utama -> "Mode CPU"): **Interpreter** (murni, paling sederhana) atau **Cache blok (cepat)** (bawaan; hasil identik, ~1,5x lebih cepat di PC).
   Pilihan disimpan di NPSX.ini (token ke-10) dan boleh diganti kapan saja, termasuk saat game berjalan (terbukti aman: hash keadaan identik walau mode diganti berkali-kali).
@@ -144,6 +144,17 @@ Layout bawaan (keypad N95 / N82, slider tertutup):
 - Catatan: banyak keypad ponsel hanya mampu mendeteksi 2 tombol bersamaan (hantu matriks); kombinasi 3 tombol mungkin tidak terbaca. Hanya pad digital (tanpa analog, L3/R3). Tombol media slider N95 belum dipetakan.
 - Nama konstanta EStdKeyNkpAsterisk dan EStdKeyHash di KeyDefaults.cpp perlu dicocokkan dengan SDK S60 Anda.
 Uji logika di PC: cd tests && make (termasuk test_input).
+
+## Save / Load state (StateIO.h, SaveState.cpp, Core.cpp)
+Format v3: "PSXS" + versi + bagian bersekat (tag 4 byte + panjang + data): CPU (+cop0, GTE, scratchpad, register I/O, jumlah instruksi), bus (joypad/SIO, timer, DMA MDEC yang menunggu),
+CD-ROM, SPU (register, voice, RAM suara 512 KB), MDEC (+isi FIFO), RAM utama 2 MB, GPU (seluruh keadaan internal) + VRAM 1 MB, waktu VBLANK. Ukuran ~3,5 MB.
+TIDAK ikut: disc yang terpasang (harus disc yang sama), isi memory card (.mcr tetap berkas terpisah), buffer audio keluaran (dikosongkan saat memuat).
+Pemuatan memeriksa SEMUA bagian dulu (ada dan ukurannya cocok); state rusak/terpotong/format lama ditolak tanpa mengubah mesin. Memuat membuang cache blok. State dari build lain
+(ukuran struktur berbeda) ditolak. Menu "Simpan state"/"Muat state" menampilkan pesan hasil di bawah layar.
+- Bukti (di PC): tests/test_state.cpp - round-trip pada 12 beban kerja acak (CPU menjalankan kode nyata + GPU, SPU, timer, joypad, MDEC, CD-ROM, DMA) dengan mesin penerima yang
+  berriwayat LAIN, ditambah uji khusus (DMA MDEC menunggu, alamat transfer SPU, cache blok). 18 bug sengaja (bagian yang lupa dipulihkan) disuntikkan dan semuanya tertangkap.
+  tests/state_roundtrip.cpp dengan game nyata: Harvest Moon (disimpan saat bermain) dan Twisted Metal 2 (saat balapan): 500 frame sesudah muat identik bit demi bit dengan yang tidak dimuat
+  (RAM, VRAM, register CPU, sampel audio). Contoh: ./state_roundtrip BIOS.bin disc.bin 4800 500 "skrip tombol"
 
 ## Memory card (src/MemCard.cpp)
 Kartu 128 KB (1024 sektor x 128 byte) di port 1 (slot 2 aktif bila ada berkasnya). Protokol SIO0: baca ('R'), tulis ('W', dengan cek checksum: status 47h/4Eh/FFh),

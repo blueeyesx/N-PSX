@@ -264,3 +264,12 @@ void CCdrom::Command(r_u8 cmd)
     (void)n;
     iParamCount = 0;
     }
+
+// ---------------- save / load state ----------------
+void CCdrom::SaveState(CStateWriter& w) const { w.Section("CD00", this, (r_u32)sizeof(CCdrom)); }
+bool CCdrom::LoadState(const CStateReader& r)
+    {
+    if (!r.Has("CD00", (r_u32)sizeof(CCdrom))) return false;
+    CDisc* d = iDisc; ICdIrq* q = iIrq;
+    r.Copy("CD00", this, (r_u32)sizeof(CCdrom)); iDisc = d; iIrq = q; return true;
+    }

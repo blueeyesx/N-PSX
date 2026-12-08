@@ -2,7 +2,7 @@
 CXX ?= g++
 CXXFLAGS ?= -O2 -Wall -I../inc
 CORE = ../src/R3000.cpp ../src/R3000Blocks.cpp ../src/Gte.cpp ../src/Gpu.cpp ../src/Cdrom.cpp ../src/Spu.cpp ../src/Mdec.cpp ../src/MemCard.cpp ../src/PsxBus.cpp
-TESTS = r3000 gte gpu cdrom pad spu memcard timer mdec
+TESTS = r3000 gte gpu cdrom pad spu memcard timer mdec state
 
 all: $(TESTS:%=run_%) input blocks screenshot
 run_%: test_%.cpp $(CORE)

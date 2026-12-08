@@ -430,3 +430,12 @@ void CGpu::DrawLine(const V& a, const V& b, r_u32 cmd)
         Pixel(x, y, r, g, bl, false, 0, semi);
         }
     }
+
+// ---------------- save / load state ----------------
+void CGpu::SaveState(CStateWriter& w) const { w.Section("GPU0", this, (r_u32)sizeof(CGpu)); }
+bool CGpu::LoadState(const CStateReader& r)
+    {
+    if (!r.Has("GPU0", (r_u32)sizeof(CGpu))) return false;
+    r_u16* keep = iVram;                                 // pointer VRAM milik pemanggil tidak ikut ditimpa
+    r.Copy("GPU0", this, (r_u32)sizeof(CGpu)); iVram = keep; return true;
+    }

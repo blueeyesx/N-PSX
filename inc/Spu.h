@@ -3,6 +3,7 @@
 #ifndef SPU_H
 #define SPU_H
 #include "R3000.h"
+#include "StateIO.h"
 
 class CSpu
     {
@@ -19,6 +20,8 @@ public:
     int   ReadSamples(r_s16* aOut, int aFrames);       // stereo interleaved; kembalikan jumlah frame yang tersedia
     int   Buffered() const;
     r_u8* Ram() { return iRam; }
+    void  SaveState(CStateWriter& aW) const;
+    bool  LoadState(const CStateReader& aR);
     // untuk uji: dekode satu blok ADPCM 16 byte -> 28 sampel
     static void DecodeBlock(const r_u8* aBlock, r_s32& aOld, r_s32& aOlder, r_s16* aOut28);
 
