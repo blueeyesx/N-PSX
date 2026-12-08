@@ -276,7 +276,10 @@ jobs:
           # extracts Epoc32. Provide a case-preserving alias on the Linux filesystem.
           ln -sfn Epoc32 "$SDKROOT/EPOC32"
           # Symbian resource compiler emits uppercase DATA paths on Linux.
-          if [ -d "$EPOC32/data" ]; then ln -sfn data "$EPOC32/DATA"; fi
+          if [ -d "$EPOC32/data" ]; then
+            ln -sfn data "$EPOC32/DATA"
+            if [ -d "$EPOC32/data/z" ]; then ln -sfn z "$EPOC32/data/Z"; fi
+          fi
           # The SDK ships this header as include/gcce/gcce.h (sometimes as a link).
           GCCE_HEADER="$(find "$SDKROOT" -iname 'gcce.h' -print -quit)"
           if [ -n "$GCCE_HEADER" ] && [ -f "$GCCE_HEADER" ]; then
@@ -357,7 +360,8 @@ jobs:
             printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
             printf 'set "WIN_EPOC_TOOLS=%s"\r\n' "$WIN_EPOC_TOOLS"
             printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
-            printf 'set "PATH=Z:\\windows\\system32;C:\\windows\\system32;%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
+            printf 'set "COMSPEC=C:\\windows\\system32\\cmd.exe"\r\n'
+            printf 'set "PATH=C:\\windows\\system32;C:\\windows;%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
             # EPOCROOT is drive-less by Symbian requirement; select Z: first so rooted paths resolve on Wine's mapped workspace drive, not C:.
             printf 'Z:\r\n'
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
