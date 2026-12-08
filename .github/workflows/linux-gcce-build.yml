@@ -369,6 +369,10 @@ jobs:
             printf 'echo PATH=%%PATH%%\r\n'
             printf 'where cmd.exe\r\n'
             printf 'where rcomp.exe\r\n'
+            printf 'where devices.exe\r\n'
+            printf 'where devices.bat\r\n'
+            printf 'echo === Registered Symbian devices ===\r\n'
+            printf 'devices -list\r\n'
             # EPOCROOT is drive-less by Symbian requirement; select Z: first so rooted paths resolve on Wine's mapped workspace drive, not C:.
             printf 'Z:\r\n'
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
