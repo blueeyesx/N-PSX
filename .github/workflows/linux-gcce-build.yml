@@ -182,7 +182,6 @@ jobs:
             7z x "$GCCE_FILE" -o"$SYMBIAN_BASE/gcce_tmp/step1" -y > /dev/null || unzip -q "$GCCE_FILE" -d "$SYMBIAN_BASE/gcce_tmp/step1" || true
           fi
 
-          # Cari installer .exe (hanya kecualikan binary compiler arm-none-symbianelf-g++.exe)
           INSTALLER_EXE=$(find "$SYMBIAN_BASE/gcce_tmp/step1" -type f -iname "*.exe" ! -iname "arm-none-symbianelf-g++.exe" | head -n 1)
           if [ -n "$INSTALLER_EXE" ]; then
             echo "Membongkar installer GCCE: $(basename "$INSTALLER_EXE")"
@@ -192,7 +191,6 @@ jobs:
             innoextract -s -d "$SYMBIAN_BASE/gcce_tmp/exe_out" "$INSTALLER_EXE" 2>/dev/null || true
           fi
 
-          # Ekstrak file .cab atau .msi hasil bongkaran jika ada
           find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "data1.cab" | while read -r CAB1; do
             unshield -d "$SYMBIAN_BASE/gcce_tmp/unshield_out" x "$CAB1" > /dev/null || true
           done
@@ -203,19 +201,16 @@ jobs:
             msiextract -C "$SYMBIAN_BASE/gcce_tmp/msi_out" "$GCCE_MSI" > /dev/null || true
           done
 
-          # Jika masih belum terekstrak, jalankan silent installer via Wine (InstallShield & NSIS/Wise)
           if [ -z "$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe")" ] && [ -n "$INSTALLER_EXE" ]; then
-            echo "Menjalankan silent installer GCCE via Wine (InstallShield mode)..."
+            echo "Menjalankan silent installer GCCE via Wine..."
             timeout 35s xvfb-run -a wine "$INSTALLER_EXE" /s /v"/qn INSTALLDIR=C:\\CSL_GCCE" || true
             wineserver -k || true
 
             if [ -z "$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-g++.exe")" ]; then
-              echo "Menjalankan silent installer GCCE via Wine (NSIS/Wise mode)..."
               timeout 35s xvfb-run -a wine "$INSTALLER_EXE" /S /D="C:\\CSL_GCCE" || true
               wineserver -k || true
             fi
 
-            # Ekstrak jika installer meninggalkan data1.cab atau .msi di folder Temp Wine
             find "$C_DRIVE" -type f -iname "data1.cab" | while read -r WINE_CAB; do
               unshield -d "$SYMBIAN_BASE/gcce_tmp/wine_unshield" x "$WINE_CAB" > /dev/null || true
             done
@@ -264,12 +259,22 @@ jobs:
           set -e
           wine perl -v
           wine arm-none-symbianelf-g++ --version
-          wine cmd /c "devices"
+
+          # Pastikan bldmake, abld, dan makesis tersedia di epoc32\tools dan E32env.pm membaca EPOCROOT
+          wine cmd /c "where bldmake && where abld && where makesis"
+          wine perl -I"C:/Symbian/9.2/S60_3rd_FP1/epoc32/tools" -ME32env -e 'print "EPOCPath=" . $E32env::Data{EPOCPath} . "\n";'
 
       - name: Build Project (GCCE UREL)
         run: |
           set -e
-          BLD_INF=$(find . -maxdepth 3 -iname "bld.inf" | sort | head -n 1)
+          C_DRIVE="$WINEPREFIX/drive_c"
+          PROJECT_C_DIR="$C_DRIVE/N-PSX"
+
+          # Salin proyek ke drive C:\ agar satu drive dengan EPOCROOT (\Symbian\9.2\S60_3rd_FP1\)
+          mkdir -p "$PROJECT_C_DIR"
+          cp -r . "$PROJECT_C_DIR/"
+
+          BLD_INF=$(find "$PROJECT_C_DIR" -maxdepth 3 -iname "bld.inf" | sort | head -n 1)
           if [ -z "$BLD_INF" ]; then
             echo "ERROR: File bld.inf tidak ditemukan di repositori!"
             exit 1
@@ -287,14 +292,15 @@ jobs:
           set -e
           mkdir -p "$GITHUB_WORKSPACE/output"
           C_DRIVE="$WINEPREFIX/drive_c"
+          PROJECT_C_DIR="$C_DRIVE/N-PSX"
           UREL_DIR="$C_DRIVE/Symbian/9.2/S60_3rd_FP1/epoc32/release/gcce/urel"
 
           find "$UREL_DIR" -maxdepth 1 -type f \( -iname "*.exe" -o -iname "*.dll" \) \
             -exec cp -v {} "$GITHUB_WORKSPACE/output/" \; || true
 
-          PKG_FILE=$(find . -maxdepth 3 -iname "*gcce*.pkg" -o -iname "*urel*.pkg" | head -n 1)
+          PKG_FILE=$(find "$PROJECT_C_DIR" -maxdepth 3 -iname "*gcce*.pkg" -o -iname "*urel*.pkg" | head -n 1)
           if [ -z "$PKG_FILE" ]; then
-            PKG_FILE=$(find . -maxdepth 3 -iname "*.pkg" | head -n 1)
+            PKG_FILE=$(find "$PROJECT_C_DIR" -maxdepth 3 -iname "*.pkg" | head -n 1)
           fi
 
           if [ -n "$PKG_FILE" ]; then
