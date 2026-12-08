@@ -1,0 +1,521 @@
+name: N-PSX SIS Build - S60v3 FP1 GCCE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-gcce-build.yml'
+      - 'group/**'
+      - 'src/**'
+      - 'inc/**'
+      - 'data/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-npsx:
+    runs-on: ubuntu-22.04
+    env:
+      WINEPREFIX: /home/runner/.wine-npsx
+      WINEARCH: win32
+    steps:
+      - name: Checkout N-PSX
+        uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates bzip2 unzip p7zip-full unshield msitools innoextract file libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386 wine wine32:i386 gcc-mingw-w64-i686
+          echo '=== Initialize isolated 32-bit Wine prefix ==='
+          WINEDEBUG=-all wineboot --init
+          wineserver -w
+
+      - name: Download and extract GCCE 3.4.3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output gcce343.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814821728"
+          echo "63a1a12f662a790162f505f34123149b449b9f851474f063fa98eb6943163d72  gcce343.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gcce343"
+          unzip -q gcce343.zip -d "$RUNNER_TEMP/gcce343"
+          INSTALLER="$(find "$RUNNER_TEMP/gcce343" -maxdepth 2 -type f -iname '*.exe' -print -quit)"
+          test -n "$INSTALLER"
+          echo "Installer details:"
+          file "$INSTALLER"
+          7z l "$INSTALLER" | sed -n '1,100p' || true
+          # CodeSourcery's 2005-q1c executable is an installer, not the compiler binary.
+          mkdir -p "$RUNNER_TEMP/gcce343/installed"
+          innoextract --output-dir "$RUNNER_TEMP/gcce343/installed" "$INSTALLER" || true
+          7z x -y "-o$RUNNER_TEMP/gcce343/installed" "$INSTALLER" || true
+          # Also try a quiet Windows installation into the runner temp directory.
+          WIN_INSTALL_DIR="$(winepath -w "$RUNNER_TEMP/gcce343/installed")"
+          WINEDEBUG=-all wine "$INSTALLER" /S /D="$WIN_INSTALL_DIR" || true
+          GCCE_COMPILER="$(find "$RUNNER_TEMP/gcce343/installed" "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
+          if [ -z "$GCCE_COMPILER" ]; then
+            echo "GCCE installer did not expose compiler yet; extracted files:"
+            find "$RUNNER_TEMP/gcce343" -maxdepth 7 -type f | sed -n '1,200p'
+            exit 1
+          fi
+          GCCE_BIN="$(dirname "$GCCE_COMPILER")"
+          echo "GCCE_BIN=$GCCE_BIN" >> "$GITHUB_ENV"
+          WINEDEBUG=-all wine "$GCCE_COMPILER" --version
+
+      - name: Download and verify S60 3rd FP1 SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output s60-sdk.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814764336"
+          echo "cd3950edb7b86abff6cd84421bcb1cb3e99ae7b1a63d02a2ce1aa2ed6e11ff24  s60-sdk.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60sdk"
+          unzip -q s60-sdk.zip -d "$RUNNER_TEMP/s60sdk"
+          SDK_INSTALLER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname setup.exe -print -quit)"
+          test -n "$SDK_INSTALLER"
+          SDK_INSTALLER_DIR="$(dirname "$SDK_INSTALLER")"
+          for CAB in "$SDK_INSTALLER_DIR"/data*.cab; do
+            [ -f "$CAB" ] || continue
+            unshield -d "$RUNNER_TEMP/s60sdk/extracted" x "$CAB"
+          done
+          find "$RUNNER_TEMP/s60sdk/extracted" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
+            unshield -d "$RUNNER_TEMP/s60sdk/extracted/nested" x "$CAB" || true
+          done
+
+      - name: Install S60 3rd Edition FP1 API plugin pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output s60-fp1-plugin.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/830225991"
+          echo "378d0195ad93239f298532d4c72e041a106307f5aebae9d8e4a54fa5e4252e10  s60-fp1-plugin.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60fp1plugin"
+          unzip -q s60-fp1-plugin.zip -d "$RUNNER_TEMP/s60fp1plugin"
+          find "$RUNNER_TEMP/s60fp1plugin" -type f -iname '*.cab' -print0 | while IFS= read -r -d '' CAB; do
+            unshield -d "$RUNNER_TEMP/s60fp1plugin/cabinet" x "$CAB" || true
+          done
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          while IFS= read -r -d '' PLUGIN_EPOC; do
+            echo "Merging FP1 plugin files from $PLUGIN_EPOC"
+            mkdir -p "$SDKROOT/Epoc32"
+            cp -rn "$PLUGIN_EPOC"/. "$SDKROOT/Epoc32/"
+          done < <(find "$RUNNER_TEMP/s60fp1plugin" -type d -iname 'epoc32' -print0)
+
+      - name: Download, verify, and merge OpenGL ES 1.1 plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output opengles-plugin.zip \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/826504400"
+          echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  opengles-plugin.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/s60plugin/extracted"
+          unzip -q opengles-plugin.zip -d "$RUNNER_TEMP/s60plugin"
+
+          PLUGIN_INSTALLER="$(find "$RUNNER_TEMP/s60plugin" -type f -iname '*.exe' -print -quit)"
+          if [ -n "$PLUGIN_INSTALLER" ]; then
+            7z x -y "-o$RUNNER_TEMP/s60plugin/extracted" "$PLUGIN_INSTALLER" || true
+          fi
+
+          find "$RUNNER_TEMP/s60plugin" -type f -iname '*.cab' -print0 2>/dev/null | while IFS= read -r -d '' CAB; do
+            unshield -d "$RUNNER_TEMP/s60plugin/extracted/cabinet" x "$CAB" || true
+          done
+
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          GL_H="$(find "$RUNNER_TEMP/s60plugin" -type f -iname 'gl.h' -print -quit)"
+          if [ -z "$GL_H" ] && [ -n "$PLUGIN_INSTALLER" ]; then
+            WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+            WINEDEBUG=-all wine "$PLUGIN_INSTALLER" /s /v"/qn TARGETDIR=\"$WIN_SDKROOT\"" || true
+          else
+            PLUGIN_EPOC="$(find "$RUNNER_TEMP/s60plugin" -type d -iname 'Epoc32' -print -quit)"
+            if [ -n "$PLUGIN_EPOC" ]; then
+              cp -rn "$PLUGIN_EPOC/"* "$SDKROOT/Epoc32/"
+            else
+              GLES_DIR="$(dirname "$GL_H")"
+              mkdir -p "$SDKROOT/Epoc32/include/GLES"
+              cp -rn "$GLES_DIR/"* "$SDKROOT/Epoc32/include/GLES/"
+              find "$RUNNER_TEMP/s60plugin" -type f \( -iname '*gles*.lib' -o -iname '*egl*.lib' -o -iname '*gles*.dso' \) -exec cp -n {} "$SDKROOT/Epoc32/release/armv5/urel/" \; 2>/dev/null || true
+            fi
+          fi
+
+      - name: Locate GCCE 3.4.3 and SDK headers
+        id: inspect
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMPILER="$(find "$RUNNER_TEMP/gcce343" -type f \( -iname 'arm-none-symbianelf-g++.exe' -o -iname 'arm-none-symbianelf-g++' \) -print -quit)"
+          SDK_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname e32std.h -print -quit)"
+          GLES_HEADER="$(find "$RUNNER_TEMP/s60sdk" -type f -iname gl.h -print -quit)"
+          test -n "$COMPILER"
+          test -n "$SDK_HEADER"
+          test -n "$GLES_HEADER"
+          WINEDEBUG=-all wine "$COMPILER" --version
+          echo "SDK header: $SDK_HEADER"
+          echo "GLES header: $GLES_HEADER"
+          echo "compiler=$COMPILER" >> "$GITHUB_OUTPUT"
+
+      - name: Install legacy Windows Perl 5.6.1 for SDK launchers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+            -H "X-GitHub-Api-Version: 2022-11-28" --output "$RUNNER_TEMP/legacy-perl-installer.zip" \
+            "https://api.github.com/repos/blueeyesx/N-PSX/releases/assets/814775609"
+          echo "f4af5ed78b40b913717f1be849495e252db8550af6586619f613ffeaafb601b7  $RUNNER_TEMP/legacy-perl-installer.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/legacy-perl-installer" "$RUNNER_TEMP/legacy-perl"
+          unzip -q "$RUNNER_TEMP/legacy-perl-installer.zip" -d "$RUNNER_TEMP/legacy-perl-installer"
+          MSI="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.msi' -print -quit)"
+          INSTALLER="$(find "$RUNNER_TEMP/legacy-perl-installer" -type f -iname '*.exe' -print -quit)"
+          if [ -n "$MSI" ]; then
+            msiextract --directory "$RUNNER_TEMP/legacy-perl" "$MSI"
+          elif [ -n "$INSTALLER" ]; then
+            7z x -y "-o$RUNNER_TEMP/legacy-perl" "$INSTALLER" || true
+          fi
+          PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
+          test -n "$PERL_EXE"
+          WINEDEBUG=-all wine "$PERL_EXE" -v
+
+      - name: Build N-PSX via bldmake and abld (Wine + Perl 5.6.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This S60 3.1 SDK contains the GCCE plugin and gcce.mk, but its
+          # legacy bldmake platform registry omits GCCE. Permit GCCE only
+          # when the matching compiler configuration is actually installed.
+          BLDMAKE="$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/bldmake.pl"
+          python3 - "$BLDMAKE" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'unless (grep /^$Candidate$/, @SupportedPlats) {'
+          new = 'unless ($Candidate eq "GCCE" || grep /^$Candidate$/, @SupportedPlats) {'
+          if old not in s:
+              raise SystemExit("Could not find bldmake platform validation expression")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          grep -n -C 2 'SupportedPlats' "$BLDMAKE" | sed -n '1,30p' || true
+          # makmake/ABLD uses e32plat.pm for its own platform validation.
+          # The SDK's platform list omits GCCE even though the GCCE toolchain
+          # and gcce.mk are installed. Permit GCCE at that validation point.
+          E32PLAT="$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm"
+          python3 - "$E32PLAT" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'die "ERROR: Platform \\"$Candidate\\" not supported\\n";'
+          new = 'die "ERROR: Platform \\"$Candidate\\" not supported\\n" if $Candidate ne "GCCE";'
+          count = s.count(old)
+          if count < 1:
+              raise SystemExit("Could not find e32plat platform rejection statement")
+          p.write_text(s.replace(old, new))
+          print(f"Patched {count} e32plat platform rejection(s)")
+          PY
+          grep -n -C 3 'Platform.*not supported' "$E32PLAT" | sed -n '1,80p' || true
+          # CheckSource.pm references a helper missing from this SDK's Cl_bpabi module.
+          # CC_INSTALL_PATH is already configured for GCCE, so use it directly.
+          CHECK_SOURCE="$(find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools" -type f -iname 'CheckSource.pm' -print -quit)"
+          if [ -z "$CHECK_SOURCE" ]; then
+            echo "Could not locate SDK CheckSource.pm"
+            find "$EPOC32" -iname '*CheckSource*' -print | sed -n '1,80p'
+            exit 1
+          fi
+          python3 - "$CHECK_SOURCE" <<'PY'
+          from pathlib import Path
+          import re, sys
+          p = Path(sys.argv[1])
+          s = p.read_text(errors="replace")
+          pattern = r'Cl_bpabi::GCCInstallPath\s*\(\s*\)'
+          updated, count = re.subn(pattern, r"$ENV{'CC_INSTALL_PATH'}", s)
+          if count < 1:
+              lines = s.splitlines()
+              for i, line in enumerate(lines):
+                  if "GCCInstallPath" in line:
+                      print("\n".join(f"{n+1}: {lines[n]}" for n in range(max(0, i-5), min(len(lines), i+6))))
+              raise SystemExit("Could not patch missing Cl_bpabi::GCCInstallPath helper")
+          p.write_text(updated)
+          print(f"Patched {count} missing GCCInstallPath call(s) in {p}")
+          PY
+          grep -n -C 5 'CC_INSTALL_PATH\|GCCInstallPath' "$CHECK_SOURCE" | sed -n '1,80p'
+          echo "=== makmake GCCE validation source ==="
+          grep -n -C 10 -i "not supported\|SupportedPlats\|Plat_List" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/makmake.pl" "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools/e32plat.pm" | sed -n "1,220p" || true
+          echo "=== makmake scripts ==="
+          find "$RUNNER_TEMP/s60sdk/extracted/nested/Epoc32/tools" -maxdepth 1 \( -iname "makmake*" -o -iname "e32plat*" \) -print | sort
+          # ABLD lowercases source filenames in generated GCC makefiles.
+          # Add temporary lowercase aliases on Linux without renaming tracked files.
+          for SOURCE_FILE in "$GITHUB_WORKSPACE"/src/*.cpp; do
+            [ -f "$SOURCE_FILE" ] || continue
+            SOURCE_NAME="$(basename "$SOURCE_FILE")"
+            LOWER_NAME="$(printf '%s' "$SOURCE_NAME" | tr '[:upper:]' '[:lower:]')"
+            if [ "$SOURCE_NAME" != "$LOWER_NAME" ] && [ ! -e "$GITHUB_WORKSPACE/src/$LOWER_NAME" ]; then
+              ln -s "$SOURCE_NAME" "$GITHUB_WORKSPACE/src/$LOWER_NAME"
+            fi
+          done
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          EPOC32="$SDKROOT/Epoc32"
+          # Symbian build metadata uses uppercase EPOC32 paths while the SDK archive
+          # extracts Epoc32. Provide a case-preserving alias on the Linux filesystem.
+          ln -sfn Epoc32 "$SDKROOT/EPOC32"
+          # Symbian resource compiler emits uppercase DATA paths on Linux.
+          if [ -d "$EPOC32/data" ]; then
+            ln -sfn data "$EPOC32/DATA"
+            mkdir -p "$EPOC32/data/z/private/10003a3f/apps" "$EPOC32/data/z/resource/apps"
+            ln -sfn z "$EPOC32/data/Z"
+            ln -sfn z "$EPOC32/DATA/Z"
+            mkdir -p "$EPOC32/DATA/Z/private/10003a3f/apps" "$EPOC32/DATA/Z/resource/apps"
+          fi
+          # The SDK ships this header as include/gcce/gcce.h (sometimes as a link).
+          GCCE_HEADER="$(find "$SDKROOT" -iname 'gcce.h' -print -quit)"
+          if [ -n "$GCCE_HEADER" ] && [ -f "$GCCE_HEADER" ]; then
+            mkdir -p "$EPOC32/INCLUDE/GCCE"
+            ln -sfn "$GCCE_HEADER" "$EPOC32/INCLUDE/GCCE/GCCE.h"
+            test -f "$EPOC32/INCLUDE/GCCE/GCCE.h"
+          else
+            echo "GCCE header is missing or broken in the extracted SDK"
+            find "$SDKROOT" -iname '*gcce*' -print | sed -n '1,80p'
+            exit 1
+          fi
+          # ABLD object and linker outputs use uppercase EPOC32 paths.
+          mkdir -p "$EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
+          mkdir -p "$EPOC32/RELEASE/GCCE/UREL"
+
+          # GCCE.h references this OS variant header. SDK archives can preserve
+          # mixed-case filenames/directories, while GCCE's Linux compiler is case-sensitive.
+          # The SDK extraction log confirms this exact mixed-case location.
+          # Avoid find traversal through the EPOC32 alias; address the real path directly.
+          VARIANT_HEADER="$EPOC32/include/variant/symbian_os_v9.2.hrh"
+          if [ -f "$VARIANT_HEADER" ]; then
+            mkdir -p "$EPOC32/INCLUDE/VARIANT" "$SDKROOT/epoc32/include/variant"
+            ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/VARIANT/symbian_os_v9.2.hrh"
+            ln -sfn "$VARIANT_HEADER" "$EPOC32/INCLUDE/symbian_os_v9.2.hrh"
+            # Generated GCCE makefiles also use lowercase epoc32/include/variant.
+            ln -sfn "$VARIANT_HEADER" "$SDKROOT/epoc32/include/variant/symbian_os_v9.2.hrh"
+            ln -sfn "$VARIANT_HEADER" "$SDKROOT/epoc32/include/symbian_os_v9.2.hrh"
+          else
+            echo "Missing expected SDK header: $VARIANT_HEADER"
+            find "$EPOC32/include" -iname '*.hrh' -print | sed -n '1,100p'
+            exit 1
+          fi
+
+          # Symbian link scripts expect these core libraries under RELEASE/ARMV5/UREL.
+          mkdir -p "$EPOC32/RELEASE/ARMV5/UREL"
+          for LIB in EEXE.LIB usrt2_2.lib; do
+            # SDK archives may contain these libraries as symbolic links.
+            # Do not restrict the lookup to regular files.
+            LIB_SOURCE="$(find "$SDKROOT" -iname "$LIB" -print -quit)"
+            if [ -n "$LIB_SOURCE" ] && [ -e "$LIB_SOURCE" ]; then
+              ln -sfn "$LIB_SOURCE" "$EPOC32/RELEASE/ARMV5/UREL/$LIB"
+            else
+              echo "Missing required SDK library: $LIB"
+              find "$SDKROOT" -iname "$LIB" -print | sed -n '1,80p'
+              exit 1
+            fi
+          done
+
+          test -d "$SDKROOT/EPOC32/BUILD/home/runner/work/N-PSX/N-PSX/group/NPSX/GCCE/UREL"
+          test -f "$SDKROOT/EPOC32/INCLUDE/GCCE/GCCE.h"
+          test -f "$SDKROOT/EPOC32/INCLUDE/VARIANT/symbian_os_v9.2.hrh"
+          test -f "$SDKROOT/EPOC32/RELEASE/ARMV5/UREL/EEXE.LIB"
+          test -f "$SDKROOT/EPOC32/RELEASE/ARMV5/UREL/usrt2_2.lib"
+          PERL_EXE="$(find "$RUNNER_TEMP/legacy-perl" "$RUNNER_TEMP/legacy-perl-installer" -type f -iname perl.exe -print -quit)"
+          PERL_BIN="$(dirname "$PERL_EXE")"
+          EPOC_TOOLS="$SDKROOT/Epoc32/tools"
+          COMMON_TOOLS="$SDKROOT/CommonFileTools/tools"
+          CYGWIN_GCC_BIN="$(find "$SDKROOT" -type d -ipath '*/gcc/bin' -print -quit)"
+
+          WIN_PERL="$(winepath -w "$PERL_BIN")"
+          WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_COMMON_TOOLS="$(winepath -w "$COMMON_TOOLS")"
+          WIN_CYGWIN_GCC="$(winepath -w "$CYGWIN_GCC_BIN")"
+          WIN_GCCE_BIN="$(winepath -w "$GCCE_BIN")"
+          # Symbian SDK's GCCE platform detection uses CC_INSTALL_PATH,
+          # not only PATH. Point it at the CodeSourcery toolchain root.
+          GCCE_ROOT="$(dirname "$GCCE_BIN")"
+          WIN_GCCE_ROOT="$(winepath -w "$GCCE_ROOT")"
+          # EPOCROOT must omit the drive letter. The build runs from the
+          # workspace on Wine's Z: drive, so keep the SDK path rooted on Z: too.
+          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+          WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
+          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
+
+          {
+            printf '@echo off\r\n'
+            printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+            printf 'set "PERL5LIB=%s;%s"\r\n' "$WIN_EPOC_TOOLS" "$WIN_COMMON_TOOLS"
+            printf 'set "WIN_EPOC_TOOLS=%s"\r\n' "$WIN_EPOC_TOOLS"
+            printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
+            printf 'set "COMSPEC=C:\\windows\\system32\\cmd.exe"\r\n'
+            printf 'set "PATH=C:\\windows\\system32;C:\\windows;%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
+            printf 'echo COMSPEC=%%COMSPEC%%\r\n'
+            printf 'echo PATH=%%PATH%%\r\n'
+            printf 'where cmd.exe\r\n'
+            printf 'where rcomp.exe\r\n'
+            printf 'where devices.exe\r\n'
+            printf 'where devices.bat\r\n'
+            printf 'echo === Registered Symbian devices ===\r\n'
+            printf 'devices -list\r\n'
+            # EPOCROOT is drive-less by Symbian requirement; select Z: first so rooted paths resolve on Wine's mapped workspace drive, not C:.
+            printf 'Z:\r\n'
+            printf 'cd /d "%s"\r\n' "$WIN_GROUP"
+            printf 'where bldmake.pl\r\n'
+            printf 'perl "%%WIN_EPOC_TOOLS%%\\bldmake.pl" bldfiles\r\n'
+            printf 'if errorlevel 1 exit /b 1\r\n'
+            printf 'call abld.bat build gcce urel\r\n'
+          } > "$GITHUB_WORKSPACE/group/run_build.bat"
+
+          echo "=== SDK platform registration diagnostics ==="
+          find "$EPOC32" -maxdepth 5 -type f \( -iname '*platform*' -o -iname '*gcce*' -o -iname 'bldmake.pl' -o -iname 'abld.pl' \) -print | sed -n '1,200p' || true
+          grep -Rni --include='*.pl' --include='*.pm' --include='*.ini' --include='*.mk' "Unsupported platform" "$EPOC32/tools" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,80p' || true
+          echo "=== bldmake platform validation code ==="
+          sed -n '490,565p' "$EPOC32/tools/bldmake.pl"
+          echo "=== Supported platform registry ==="
+          grep -Rni --include="*.pl" --include="*.pm" --include="*.ini" --include="*.txt" --include="*.xml" "SupportedPlats" "$EPOC32" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,180p' || true
+          grep -n -C 12 "\@SupportedPlats" "$EPOC32/tools/bldmake.pl" || true
+          echo "=== PlatformCheck sources ==="
+          grep -n -C 5 "PlatformCheck" "$EPOC32/tools/bldmake.pl" | sed -n '1,180p' || true
+          PLAT_LIST_LINE="$(grep -n "sub Plat_List" "$EPOC32/tools/bldmake.pl" | sed -n '1,1p' | cut -d: -f1 || true)"
+          if [ -n "$PLAT_LIST_LINE" ]; then sed -n "$((PLAT_LIST_LINE-5)),$((PLAT_LIST_LINE+100))p" "$EPOC32/tools/bldmake.pl"; fi
+          echo "=== bldmake imports and Perl startup ==="
+          sed -n '1,130p' "$EPOC32/tools/bldmake.pl"
+          echo "=== Full SDK Plat_List search ==="
+          grep -Rni --exclude='*.jar' --exclude='*.zip' --exclude='*.exe' --exclude='*.dll' --exclude='*.lib' --exclude='*.dso' 'sub Plat_List\|Plat_List' "$SDKROOT" 2>/dev/null | sed -n '1,300p' || true
+          echo "=== Perl module paths and platform modules ==="
+          find "$SDKROOT" -type f \( -iname '*platform*.pm' -o -iname '*plat*.pm' -o -iname '*platform*.pl' -o -iname '*plat*.pl' \) -print | sed -n '1,200p' || true
+          WINEDEBUG=-all wine "$PERL_EXE" -e "print qq(\@INC=\\n), join(qq(\\n), \\@INC), qq(\\n)"
+          grep -Rni --include='*.pm' --include='*.pl' 'sub Plat_List' "$EPOC32" "$SDKROOT/CommonFileTools" "$PERL_BIN/../lib" 2>/dev/null | sed -n '1,200p' || true
+          echo "=== Plat_List implementation references ==="
+          grep -Rni --exclude="*.jar" --exclude="*.zip" --exclude="*.exe" "Plat_List\|SupportedPlats\|DefaultPlats" "$EPOC32/tools" "$EPOC32/perl" "$SDKROOT/CommonFileTools" 2>/dev/null | sed -n '1,240p' || true
+          echo "=== All SDK platform registries ==="
+          find "$EPOC32" -type f \( -iname "*plat*.pm" -o -iname "*plat*.pl" -o -iname "*plat*.ini" -o -iname "*plat*.dat" \) -print | sed -n '1,160p' || true
+          echo "=== GCCE plugin metadata ==="
+          find "$EPOC32/kit/plugins" -type f -iname "*gcce*.jar" -print0 | while IFS= read -r -d "" JAR; do unzip -p "$JAR" plugin.xml | grep -ni -C 4 -E "platform|GCCE|build" | sed -n '1,180p' || true; done
+          echo "=== SDK GCCE plugin JAR contents ==="
+          find "$EPOC32/kit/plugins" -type f -iname '*gcce*.jar' -print0 | while IFS= read -r -d '' JAR; do
+            echo "--- $JAR"
+            unzip -l "$JAR" | sed -n '1,120p'
+            unzip -p "$JAR" META-INF/MANIFEST.MF 2>/dev/null | sed -n '1,100p' || true
+          done
+          echo "=== Compilation config files ==="
+          find "$EPOC32/tools/compilation_config" -maxdepth 2 -type f -printf '%P\\n' | sort
+          echo "=== GCCE compilation config ==="
+          ls -la "$EPOC32/tools/compilation_config" || true
+          sed -n '1,180p' "$EPOC32/tools/compilation_config/gcce.mk" || true
+          echo "=== BLD.INF ==="
+          cat "$GITHUB_WORKSPACE/group/bld.inf"
+          # Installer processes above can leave Wine's RPC server in a stale state.
+          # Restart the isolated prefix cleanly before invoking Windows build tools.
+          wineserver -k || true
+          wineserver -w || true
+          WINEDEBUG=-all wineboot --init
+          wineserver -w
+          # Capture cmd.exe output and status explicitly so Wine failures are visible.
+          set +e
+          timeout 60s env WINEDEBUG=-all wine cmd.exe /c "echo NPSX_WINE_CMD_OK" > "$RUNNER_TEMP/npsx-wine-smoke.log" 2>&1
+          WINE_SMOKE_STATUS=$?
+          set -e
+          cat "$RUNNER_TEMP/npsx-wine-smoke.log" || true
+          if [ "$WINE_SMOKE_STATUS" -ne 0 ]; then
+            echo "Wine cmd.exe smoke test failed with exit code $WINE_SMOKE_STATUS"
+            exit "$WINE_SMOKE_STATUS"
+          fi
+          # Some Wine builds return success but suppress cmd.exe echo output in
+          # redirected non-interactive sessions; rely on the process exit status.
+          echo "Wine cmd.exe smoke test passed (exit status 0)"
+
+          echo "=== Launching Symbian build batch ==="
+          echo "WIN_GROUP=$WIN_GROUP"
+          echo "Batch file: $GITHUB_WORKSPACE/group/run_build.bat"
+          ls -l "$GITHUB_WORKSPACE/group/run_build.bat"
+          set +e
+          WINEDEBUG=-all wine cmd.exe /d /c "call $WIN_GROUP\\run_build.bat" > "$RUNNER_TEMP/npsx-build-wine.log" 2>&1
+          BUILD_STATUS=$?
+          set -e
+          cat "$RUNNER_TEMP/npsx-build-wine.log" || true
+          wineserver -w || true
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "Wine build command failed with exit code $BUILD_STATUS"
+            exit "$BUILD_STATUS"
+          fi
+          set -e
+
+          echo "=== Build outputs ==="
+          find "$GITHUB_WORKSPACE" "$SDKROOT/Epoc32/release" -type f \( -iname 'NPSX.exe' -o -iname '*.rsc' -o -iname '*.o' \) -print 2>/dev/null | sed -n '1,100p'
+          test -f "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
+
+      - name: Generate N-PSX MIF icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          EPOC_TOOLS="$SDKROOT/Epoc32/tools"
+          WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_ICON="$(winepath -w "$GITHUB_WORKSPACE/icon")"
+          {
+            printf '@echo off\\r\\n'
+            printf 'set "EPOCROOT=%s\\\\"\\r\\n' "${WIN_SDKROOT:-$(winepath -w "$SDKROOT")}"
+            printf 'set "PATH=%s;%%PATH%%"\\r\\n' "$WIN_EPOC_TOOLS"
+            printf 'cd /d "%s"\\r\\n' "$WIN_ICON"
+            printf 'mifconv.exe NPSX.mif /c32 NPSX.svg\\r\\n'
+            printf 'if errorlevel 1 exit /b 1\\r\\n'
+          } > "$GITHUB_WORKSPACE/icon/run_icon.bat"
+          WINEDEBUG=-all wine cmd.exe /c "$(winepath -w "$GITHUB_WORKSPACE/icon/run_icon.bat")"
+          test -s "$GITHUB_WORKSPACE/icon/NPSX.mif"
+          ls -lh "$GITHUB_WORKSPACE/icon/NPSX.mif"
+
+      - name: Package SIS for S60v3 FP1
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKROOT="$RUNNER_TEMP/s60sdk/extracted/nested"
+          EPOC_TOOLS="$SDKROOT/Epoc32/tools"
+          WIN_EPOC_TOOLS="$(winepath -w "$EPOC_TOOLS")"
+          WIN_SDKROOT="$(winepath -w "$SDKROOT")"
+          WIN_GROUP="$(winepath -w "$GITHUB_WORKSPACE/group")"
+          EPOCROOT_PATH="${WIN_SDKROOT#?:}"
+
+          test -s "$SDKROOT/Epoc32/release/gcce/urel/NPSX.exe"
+          test -s "$SDKROOT/Epoc32/data/z/resource/apps/NPSX.rsc"
+          test -s "$SDKROOT/Epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc"
+          test -s "$GITHUB_WORKSPACE/icon/NPSX.mif"
+          if [ -f "$EPOC_TOOLS/makesis.exe" ] && [ -f "$GITHUB_WORKSPACE/group/NPSX.pkg" ]; then
+            {
+              printf '@echo off\r\n'
+              printf 'set "EPOCROOT=%s\\"\r\n' "$EPOCROOT_PATH"
+              printf 'set "PATH=%s;%%PATH%%"\r\n' "$WIN_EPOC_TOOLS"
+              printf 'cd /d "%s"\r\n' "$WIN_GROUP"
+              printf 'makesis.exe NPSX.pkg NPSX.sis\r\n'
+            } > "$GITHUB_WORKSPACE/group/run_pkg.bat"
+            WINEDEBUG=-all wine cmd.exe /c "$WIN_GROUP\\run_pkg.bat"
+          fi
+
+      - name: Upload Build Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-PSX-S60v3-FP1-SIS
+          path: |
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/release/gcce/urel/NPSX.exe
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/data/z/resource/apps/NPSX.rsc
+            ${{ runner.temp }}/s60sdk/extracted/nested/Epoc32/data/z/private/10003a3f/apps/NPSX_reg.rsc
+            group/NPSX.sis
+            icon/NPSX.mif
+          if-no-files-found: warn
