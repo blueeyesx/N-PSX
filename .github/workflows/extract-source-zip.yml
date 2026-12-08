@@ -1,6 +1,7 @@
 name: Extract N-PSX source archive
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
 
