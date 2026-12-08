@@ -6,150 +6,161 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
-  WINEARCH: win32
-  WINEPREFIX: /home/runner/.wine-npsx
-  WINEDEBUG: -all
+  APP_NAME: N-PSX
+  BUILD_DIR: group
+  SYMBIAN_BASE: /opt/symbian
 
 jobs:
-  build-npsx:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
+  build-gcce:
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Free up runner disk space
-        run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift
-          df -h
-
-      - name: Install Wine 32-bit and extraction tools
+      - name: Install 32-bit runtime, Wine, and archive tools
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            wine32:i386 wine unshield innoextract msitools p7zip-full \
-            gcc-mingw-w64-i686 dos2unix openssl
+          sudo apt-get install -y -qq \
+            libc6:i386 \
+            libstdc++6:i386 \
+            zlib1g:i386 \
+            wine \
+            p7zip-full \
+            unzip \
+            xz-utils \
+            openssl
 
-      - name: Initialize 32-bit Wine prefix
-        run: |
-          mkdir -p "$WINEPREFIX"
-          wineboot --init
-          wineserver -w
-
-      - name: Download and install CSL ARM GCCE 3.4.3
+      - name: Download and extract SDK & GCCE from tag sdks60v31
         env:
-          GCCE_URL: ${{ secrets.GCCE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p /tmp/gcce_work "$WINEPREFIX/drive_c/GCCE"
-          cd /tmp/gcce_work
+          mkdir -p /tmp/sdks60v31 "$SYMBIAN_BASE"
+          gh release download sdks60v31 --dir /tmp/sdks60v31
+          ls -lh /tmp/sdks60v31
 
-          # Sesuaikan URL fallback jika tidak memakai GitHub Secret
-          URL="${GCCE_URL:-https://github.com/blueeyesx/SDK-Symbian-S60/releases/download/toolchains/gcce343.zip}"
-          curl -fL "$URL" -o gcce343.zip
-          unzip -q gcce343.zip
-          rm -f gcce343.zip
-
-          EXE_FILE=$(find . -maxdepth 3 -iname "*.exe" | head -n 1)
-          innoextract -s "$EXE_FILE"
-          rm -f "$EXE_FILE"
-
-          GCCE_BIN_DIR=$(find . -type f -iname "arm-none-symbianelf-g++.exe" -printf "%h\n" | head -n 1)
-          GCCE_ROOT=$(dirname "$GCCE_BIN_DIR")
-          cp -rn "$GCCE_ROOT"/* "$WINEPREFIX/drive_c/GCCE/"
-
-          cd /tmp && rm -rf /tmp/gcce_work
-          wine 'C:\GCCE\bin\arm-none-symbianelf-g++.exe' --version
-
-      - name: Download and extract S60v3.1 SDK & ActivePerl 5.6.1
-        env:
-          SDK_URL: ${{ secrets.S60_SDK_URL }}
-        run: |
-          mkdir -p /tmp/sdk_work/nested "$WINEPREFIX/drive_c/epoc32" "$WINEPREFIX/drive_c/Perl"
-          cd /tmp/sdk_work
-
-          # Sesuaikan URL fallback jika tidak memakai GitHub Secret
-          URL="${SDK_URL:-https://github.com/blueeyesx/SDK-Symbian-S60/releases/download/s60v3/s60-sdk.zip}"
-          curl -fL "$URL" -o s60-sdk.zip
-          unzip -q s60-sdk.zip
-          rm -f s60-sdk.zip
-
-          # 1. Ekstrak cabinet tingkat pertama dengan aman (abaikan exit code non-zero unshield)
-          find . -maxdepth 3 -iname "data*.cab" | sort | while read -r cab; do
-            echo "Extracting top-level cabinet: $cab"
-            unshield -d /tmp/sdk_work/top x "$cab" || true
-            rm -f "$cab"
+          shopt -s nullglob
+          for archive in /tmp/sdks60v31/*; do
+            echo "Extracting $archive..."
+            case "$archive" in
+              *.zip)
+                unzip -q -o "$archive" -d "$SYMBIAN_BASE"
+                ;;
+              *.7z)
+                7z x -y "$archive" -o"$SYMBIAN_BASE" >/dev/null
+                ;;
+              *.tar.gz|*.tgz)
+                tar -xzf "$archive" -C "$SYMBIAN_BASE"
+                ;;
+              *.tar.xz)
+                tar -xJf "$archive" -C "$SYMBIAN_BASE"
+                ;;
+              *)
+                echo "Skipping non-archive file: $archive"
+                ;;
+            esac
           done
 
-          # 2. Ekstrak ActivePerl 5.6.1 MSI langsung tanpa GUI Wine
-          PERL_MSI=$(find /tmp/sdk_work -iname "ActivePerl*.msi" | head -n 1)
-          if [ -n "$PERL_MSI" ]; then
-            echo "Extracting Perl MSI: $PERL_MSI"
-            msiextract -C /tmp/sdk_work/perl_out "$PERL_MSI" || true
-            PERL_EXE=$(find /tmp/sdk_work/perl_out -type f -iname "perl.exe" | head -n 1)
-            if [ -n "$PERL_EXE" ]; then
-              PERL_ROOT=$(dirname "$(dirname "$PERL_EXE")")
-              cp -rn "$PERL_ROOT"/* "$WINEPREFIX/drive_c/Perl/"
+          # Auto-detect CSL ARM GCCE bin path
+          GCCE_GCC=$(find "$SYMBIAN_BASE" -type f -name "arm-none-symbianelf-gcc" | head -n 1)
+          if [ -z "$GCCE_GCC" ]; then
+            echo "ERROR: arm-none-symbianelf-gcc tidak ditemukan di dalam arsip sdks60v31."
+            find "$SYMBIAN_BASE" -maxdepth 4
+            exit 1
+          fi
+          GCCE_BIN=$(dirname "$GCCE_GCC")
+          echo "$GCCE_BIN" >> "$GITHUB_PATH"
+
+          # Auto-detect EPOCROOT (parent folder dari epoc32, wajib diakhiri '/')
+          EPOC32_DIR=$(find "$SYMBIAN_BASE" -type d -iname "epoc32" | head -n 1)
+          if [ -z "$EPOC32_DIR" ]; then
+            echo "ERROR: Direktori epoc32 tidak ditemukan di dalam arsip sdks60v31."
+            find "$SYMBIAN_BASE" -maxdepth 4
+            exit 1
+          fi
+          EPOC_PARENT="$(dirname "$EPOC32_DIR")/"
+          echo "EPOCROOT=$EPOC_PARENT" >> "$GITHUB_ENV"
+          echo "${EPOC32_DIR}/tools" >> "$GITHUB_PATH"
+          echo "${EPOC32_DIR}/gcc/bin" >> "$GITHUB_PATH"
+
+          # Auto-detect Perl (Linux native atau ActivePerl di dalam arsip)
+          PERL_BIN=$(find "$SYMBIAN_BASE" -type f \( -name "perl" -o -name "perl.exe" \) | head -n 1)
+          if [ -n "$PERL_BIN" ]; then
+            echo "$(dirname "$PERL_BIN")" >> "$GITHUB_PATH"
+          fi
+
+          echo "Detected GCCE_BIN : $GCCE_BIN"
+          echo "Detected EPOCROOT : $EPOC_PARENT"
+
+      - name: Verify toolchain environment
+        run: |
+          arm-none-symbianelf-gcc --version
+          echo "EPOCROOT=$EPOCROOT"
+
+      - name: Build N-PSX (GCCE UREL)
+        run: |
+          if [ ! -f "$BUILD_DIR/bld.inf" ]; then
+            BLD_INF=$(find . -maxdepth 3 -iname "bld.inf" | head -n 1)
+            if [ -z "$BLD_INF" ]; then
+              echo "ERROR: bld.inf tidak ditemukan di repositori."
+              exit 1
             fi
+            BUILD_DIR=$(dirname "$BLD_INF")
           fi
 
-          # 3. Ekstrak cabinet bersarang (termasuk SelfRegFiles2/data2.cab) dengan batas kedalaman
-          find /tmp/sdk_work/top -maxdepth 3 -iname "*.cab" | sort | while read -r ncab; do
-            echo "Extracting nested cabinet: $ncab"
-            unshield -d /tmp/sdk_work/nested x "$ncab" || true
-            rm -f "$ncab"
-          done
+          cd "$BUILD_DIR"
+          bldmake bldfiles
+          abld build gcce urel
 
-          # 4. Gabungkan seluruh folder epoc32 ke C:\epoc32
-          find /tmp/sdk_work -type d -iname "epoc32" | while read -r epoc_dir; do
-            echo "Merging $epoc_dir -> C:\\epoc32"
-            cp -rn "$epoc_dir"/* "$WINEPREFIX/drive_c/epoc32/" || true
-          done
-
-          # 5. Buat symlink lowercase di epoc32/include untuk mencegah error case-sensitive Linux
-          if [ -d "$WINEPREFIX/drive_c/epoc32/include" ]; then
-            find "$WINEPREFIX/drive_c/epoc32/include" -depth | while read -r item; do
-              base=$(basename "$item")
-              dir=$(dirname "$item")
-              lower=$(echo "$base" | tr '[:upper:]' '[:lower:]')
-              if [ "$base" != "$lower" ] && [ ! -e "$dir/$lower" ]; then
-                ln -s "$base" "$dir/$lower" || true
-              fi
-            done
-          fi
-
-          # Validasi hasil ekstraksi sebelum lanjut
-          test -d "$WINEPREFIX/drive_c/epoc32/include"
-          test -f "$WINEPREFIX/drive_c/Perl/bin/perl.exe"
-
-          cd /tmp && rm -rf /tmp/sdk_work
-          df -h
-
-      - name: Prepare source and compile N-PSX (.sis / .sisx)
+      - name: Package SIS & self-sign SISX
         run: |
-          mkdir -p "$WINEPREFIX/drive_c/N-PSX" "$GITHUB_WORKSPACE/build_artifacts"
-          cp -r "$GITHUB_WORKSPACE"/* "$WINEPREFIX/drive_c/N-PSX/"
+          mkdir -p build_artifacts
 
-          # Konversi line-ending script batch ke CRLF agar cmd.exe Wine berjalan mulus
-          if [ -f "$WINEPREFIX/drive_c/N-PSX/scripts/build_inside_wine.bat" ]; then
-            unix2dos "$WINEPREFIX/drive_c/N-PSX/scripts/build_inside_wine.bat"
+          # Salin binary hasil kompilasi (jika ada)
+          find "$EPOCROOT" -path "*/release/gcce/urel/*" -type f -exec cp {} build_artifacts/ \; || true
+
+          # Cari file .pkg untuk pembuatan installer SIS
+          PKG_FILE=$(find . -maxdepth 3 -iname "*.pkg" | head -n 1)
+          if [ -n "$PKG_FILE" ]; then
+            PKG_DIR=$(dirname "$PKG_FILE")
+            PKG_NAME=$(basename "$PKG_FILE")
+            OUT_SIS="$(pwd)/build_artifacts/${APP_NAME}.sis"
+            OUT_SISX="$(pwd)/build_artifacts/${APP_NAME}.sisx"
+
+            cd "$PKG_DIR"
+            if command -v makesis >/dev/null 2>&1; then
+              makesis "$PKG_NAME" "$OUT_SIS"
+            else
+              WINEDEBUG=-all wine "$EPOCROOT/epoc32/tools/makesis.exe" "$PKG_NAME" "$OUT_SIS"
+            fi
+
+            # Generate self-signed certificate untuk S60v3 jika belum ada
+            if [ ! -f /tmp/selfsigned.cer ]; then
+              openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+                -keyout /tmp/selfsigned.key \
+                -out /tmp/selfsigned.cer \
+                -subj "/CN=StellarDragon/O=N-PSX"
+            fi
+
+            if command -v signsis >/dev/null 2>&1; then
+              signsis "$OUT_SIS" "$OUT_SISX" /tmp/selfsigned.cer /tmp/selfsigned.key
+            else
+              WINEDEBUG=-all wine "$EPOCROOT/epoc32/tools/signsis.exe" "$OUT_SIS" "$OUT_SISX" /tmp/selfsigned.cer /tmp/selfsigned.key
+            fi
+          else
+            echo "WARNING: File .pkg tidak ditemukan, hanya menyalin binary .exe/.dll."
           fi
 
-          # Jalankan kompilasi di dalam Wine dan simpan seluruh output log
-          wine cmd /c 'C:\N-PSX\scripts\build_inside_wine.bat' 2>&1 | tee "$GITHUB_WORKSPACE/build_artifacts/compile.log"
-          wineserver -w
+          ls -lh build_artifacts/
 
-          # Salin hasil .sis / .sisx ke folder artefak
-          find "$WINEPREFIX/drive_c/N-PSX" -maxdepth 4 \( -iname "*.sis" -o -iname "*.sisx" \) \
-            -exec cp -v {} "$GITHUB_WORKSPACE/build_artifacts/" \;
-
-      - name: Upload build artifacts and logs
-        if: always()
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: N-PSX-S60v3-Build
+          name: N-PSX-S60v3-GCCE
           path: build_artifacts/
           if-no-files-found: warn
