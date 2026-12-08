@@ -11,6 +11,7 @@ env:
   WINEPREFIX: /home/runner/.wine_symbian
   WINEARCH: win32
   WINEDEBUG: -all
+  WINEDLLOVERRIDES: "mscoree,mshtml="
   SYMBIAN_BASE: /home/runner/symbian_build
   RELEASE_TAG: sdks60v31
 
@@ -56,7 +57,6 @@ jobs:
           set -e
           mkdir -p "$SYMBIAN_BASE/downloads"
 
-          # Unduh semua asset dari release tag sdks60v31 di repositori ini (blueeyesx/N-PSX)
           if command -v gh >/dev/null 2>&1; then
             gh release download "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
@@ -84,6 +84,7 @@ jobs:
       - name: Setup Wine, S60v3 FP1 SDK, ActivePerl & CSL ARM GCCE
         run: |
           set -e
+          echo "=== [1/5] Inisialisasi Wine Prefix ==="
           xvfb-run -a wineboot --init
           wineserver -w
 
@@ -93,7 +94,7 @@ jobs:
           GCCE_DIR="$C_DRIVE/CSL_GCCE"
           mkdir -p "$SDK_DIR" "$PERL_DIR" "$GCCE_DIR"
 
-          # 1. Ekstrak S60v3 FP1 SDK utama (abaikan file plugin, perl, dan gcce)
+          echo "=== [2/5] Ekstrak S60v3 FP1 SDK ==="
           SDK_ARCHIVE=$(find "$SYMBIAN_BASE/downloads" -type f \
             \( -iname "*sdk*" -o -iname "*s60*" \) \
             ! -iname "*plugin*" ! -iname "*perl*" ! -iname "*gcce*" | head -n 1)
@@ -106,7 +107,6 @@ jobs:
           mkdir -p "$SYMBIAN_BASE/sdk_tmp"
           7z x "$SDK_ARCHIVE" -o"$SYMBIAN_BASE/sdk_tmp" -y > /dev/null
 
-          # Jika di dalam arsip SDK masih berbentuk MSI atau InstallShield CAB
           if [ -z "$(find "$SYMBIAN_BASE/sdk_tmp" -maxdepth 4 -type d -iname "epoc32")" ]; then
             SDK_MSI=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "*.msi" | head -n 1)
             SDK_CAB=$(find "$SYMBIAN_BASE/sdk_tmp" -type f -iname "data1.cab" | head -n 1)
@@ -119,13 +119,12 @@ jobs:
 
           EPOC_PARENT=$(find "$SYMBIAN_BASE/sdk_tmp" -type d -iname "epoc32" -exec dirname {} \; | head -n 1)
           if [ -n "$EPOC_PARENT" ]; then
-            cp -rn "$EPOC_PARENT"/* "$SDK_DIR/"
+            cp -r --update=none "$EPOC_PARENT"/* "$SDK_DIR/"
           else
-            cp -rn "$SYMBIAN_BASE/sdk_tmp"/* "$SDK_DIR/"
+            cp -r --update=none "$SYMBIAN_BASE/sdk_tmp"/* "$SDK_DIR/"
           fi
           rm -rf "$SYMBIAN_BASE/sdk_tmp"
 
-          # Gabungkan file plugin SDK (jika ada) ke direktori SDK utama
           find "$SYMBIAN_BASE/downloads" -type f -iname "*plugin*" | while read -r PLUGIN_ARCHIVE; do
             mkdir -p "$SYMBIAN_BASE/plugin_tmp"
             7z x "$PLUGIN_ARCHIVE" -o"$SYMBIAN_BASE/plugin_tmp" -y > /dev/null
@@ -136,7 +135,7 @@ jobs:
             rm -rf "$SYMBIAN_BASE/plugin_tmp"
           done
 
-          # 2. Ekstrak & Instal ActivePerl
+          echo "=== [3/5] Ekstrak ActivePerl ==="
           PERL_FILE=$(find "$SYMBIAN_BASE/downloads" -type f -iname "*perl*" | head -n 1)
           if [ -z "$PERL_FILE" ]; then
             echo "ERROR: File ActivePerl tidak ditemukan di release $RELEASE_TAG!"
@@ -161,14 +160,14 @@ jobs:
           fi
 
           if [[ "$(basename "$PERL_BIN" | tr '[:upper:]' '[:lower:]')" == "bin" ]]; then
-            cp -rn "$(dirname "$PERL_BIN")"/* "$PERL_DIR/"
+            cp -r --update=none "$(dirname "$PERL_BIN")"/* "$PERL_DIR/"
           else
             mkdir -p "$PERL_DIR/bin"
-            cp -rn "$PERL_BIN"/* "$PERL_DIR/bin/"
+            cp -r --update=none "$PERL_BIN"/* "$PERL_DIR/bin/"
           fi
           rm -rf "$SYMBIAN_BASE/perl_tmp"
 
-          # 3. Ekstrak & Instal CSL ARM GCCE
+          echo "=== [4/5] Ekstrak CSL ARM GCCE (Tanpa GUI) ==="
           GCCE_FILE=$(find "$SYMBIAN_BASE/downloads" -type f \( -iname "*gcce*" -o -iname "*arm-none-symbianelf*" \) | head -n 1)
           if [ -z "$GCCE_FILE" ]; then
             echo "ERROR: File CSL ARM GCCE tidak ditemukan di release $RELEASE_TAG!"
@@ -176,32 +175,48 @@ jobs:
           fi
 
           mkdir -p "$SYMBIAN_BASE/gcce_tmp"
-          if [[ "${GCCE_FILE,,}" == *.exe ]]; then
-            xvfb-run -a wine "$GCCE_FILE" /S /D="C:\\CSL_GCCE"
-            wineserver -w
-          else
-            7z x "$GCCE_FILE" -o"$SYMBIAN_BASE/gcce_tmp" -y > /dev/null
-            PRE_GCCE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe" -exec dirname {} \; | head -n 1)
-            if [ -n "$PRE_GCCE" ]; then
-              cp -rn "$(dirname "$PRE_GCCE")"/* "$GCCE_DIR/"
-            else
-              GCCE_EXE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.exe" | head -n 1)
-              if [ -n "$GCCE_EXE" ]; then
-                xvfb-run -a wine "$GCCE_EXE" /S /D="C:\\CSL_GCCE"
-                wineserver -w
-              fi
-            fi
+          7z x "$GCCE_FILE" -o"$SYMBIAN_BASE/gcce_tmp" -y > /dev/null || true
+
+          # Jika di dalam arsip berisi installer .exe, bongkar isi .exe tersebut memakai 7z/cabextract/unshield
+          GCCE_EXE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.exe" ! -iname "arm-none-symbianelf*" | head -n 1)
+          if [ -n "$GCCE_EXE" ]; then
+            echo "Membongkar installer GCCE: $(basename "$GCCE_EXE")"
+            mkdir -p "$SYMBIAN_BASE/gcce_tmp/exe_out"
+            7z x "$GCCE_EXE" -o"$SYMBIAN_BASE/gcce_tmp/exe_out" -y > /dev/null || true
+            cabextract -q -d "$SYMBIAN_BASE/gcce_tmp/exe_out" "$GCCE_EXE" 2>/dev/null || true
+          fi
+
+          # Ekstrak file .cab atau .msi di dalam hasil bongkaran jika ada
+          find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "data1.cab" | while read -r CAB1; do
+            unshield -d "$SYMBIAN_BASE/gcce_tmp/unshield_out" x "$CAB1" > /dev/null || true
+          done
+          find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.cab" ! -iname "data*.cab" | while read -r OTHER_CAB; do
+            cabextract -q -d "$SYMBIAN_BASE/gcce_tmp/cab_out" "$OTHER_CAB" 2>/dev/null || true
+          done
+          find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.msi" | while read -r GCCE_MSI; do
+            msiextract -C "$SYMBIAN_BASE/gcce_tmp/msi_out" "$GCCE_MSI" > /dev/null || true
+          done
+
+          PRE_GCCE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe" -exec dirname {} \; | head -n 1)
+          if [ -n "$PRE_GCCE" ]; then
+            cp -r --update=none "$(dirname "$PRE_GCCE")"/* "$GCCE_DIR/"
+          elif [ -n "$GCCE_EXE" ]; then
+            # Fallback terakhir: InstallShield silent mode dengan batas waktu 45 detik
+            echo "Mencoba InstallShield silent fallback..."
+            timeout 45s xvfb-run -a wine "$GCCE_EXE" /s /v"/qn INSTALLDIR=C:\\CSL_GCCE" || true
+            wineserver -k || true
           fi
           rm -rf "$SYMBIAN_BASE/gcce_tmp"
 
           GCCE_BIN_UNIX=$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-g++.exe" -exec dirname {} \; | head -n 1)
           if [ -z "$GCCE_BIN_UNIX" ]; then
-            echo "ERROR: arm-none-symbianelf-g++.exe tidak ditemukan!"
+            echo "ERROR: arm-none-symbianelf-g++.exe tidak ditemukan setelah semua metode ekstraksi!"
             exit 1
           fi
           GCCE_BIN_WIN=$(echo "${GCCE_BIN_UNIX#$C_DRIVE}" | sed 's|^/|C:\\|; s|/|\\|g')
+          echo "GCCE ditemukan di: $GCCE_BIN_WIN"
 
-          # 4. Konfigurasi devices.xml untuk Epocroot
+          echo "=== [5/5] Konfigurasi devices.xml & Wine Registry ==="
           DEVICES_DIR="$C_DRIVE/Program Files/Common Files/Symbian"
           mkdir -p "$DEVICES_DIR"
           cat << 'EOF' > "$DEVICES_DIR/devices.xml"
@@ -214,7 +229,6 @@ jobs:
           </devices>
           EOF
 
-          # 5. Daftarkan Environment Variables ke Wine Registry
           WIN_PATH="C:\\Perl\\bin;${GCCE_BIN_WIN};C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\tools;C:\\Symbian\\9.2\\S60_3rd_FP1\\epoc32\\gcc\\bin;C:\\windows\\system32;C:\\windows"
           xvfb-run -a wine reg add "HKCU\\Environment" /v Path /t REG_EXPAND_SZ /d "$WIN_PATH" /f
           xvfb-run -a wine reg add "HKCU\\Environment" /v EPOCROOT /t REG_SZ /d "\\Symbian\\9.2\\S60_3rd_FP1\\" /f
@@ -250,11 +264,9 @@ jobs:
           C_DRIVE="$WINEPREFIX/drive_c"
           UREL_DIR="$C_DRIVE/Symbian/9.2/S60_3rd_FP1/epoc32/release/gcce/urel"
 
-          # Salin binary hasil kompilasi (.exe / .dll) jika ada
           find "$UREL_DIR" -maxdepth 1 -type f \( -iname "*.exe" -o -iname "*.dll" \) \
             -exec cp -v {} "$GITHUB_WORKSPACE/output/" \; || true
 
-          # Cari file .pkg (prioritaskan yang mengandung gcce atau urel)
           PKG_FILE=$(find . -maxdepth 3 -iname "*gcce*.pkg" -o -iname "*urel*.pkg" | head -n 1)
           if [ -z "$PKG_FILE" ]; then
             PKG_FILE=$(find . -maxdepth 3 -iname "*.pkg" | head -n 1)
@@ -268,7 +280,6 @@ jobs:
             cd "$PKG_DIR"
             wine cmd /c "makesis \"$PKG_NAME\" \"$BASE_NAME.sis\""
 
-            # Buat sertifikat self-signed jika belum tersedia di repositori
             if [ ! -f "devcert.cer" ] || [ ! -f "devcert.key" ]; then
               wine cmd /c "makekeys -cert -password symbian -len 2048 -dname \"CN=SymbianDev OU=Dev O=Symbian C=ID\" devcert.key devcert.cer"
             fi
