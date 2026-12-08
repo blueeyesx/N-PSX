@@ -278,7 +278,10 @@ jobs:
           # Symbian resource compiler emits uppercase DATA paths on Linux.
           if [ -d "$EPOC32/data" ]; then
             ln -sfn data "$EPOC32/DATA"
-            if [ -d "$EPOC32/data/z" ]; then ln -sfn z "$EPOC32/data/Z"; fi
+            mkdir -p "$EPOC32/data/z/private/10003a3f/apps" "$EPOC32/data/z/resource/apps"
+            ln -sfn z "$EPOC32/data/Z"
+            ln -sfn z "$EPOC32/DATA/Z"
+            mkdir -p "$EPOC32/DATA/Z/private/10003a3f/apps" "$EPOC32/DATA/Z/resource/apps"
           fi
           # The SDK ships this header as include/gcce/gcce.h (sometimes as a link).
           GCCE_HEADER="$(find "$SDKROOT" -iname 'gcce.h' -print -quit)"
@@ -362,6 +365,10 @@ jobs:
             printf 'set "CC_INSTALL_PATH=%s\\"\r\n' "$WIN_GCCE_ROOT"
             printf 'set "COMSPEC=C:\\windows\\system32\\cmd.exe"\r\n'
             printf 'set "PATH=C:\\windows\\system32;C:\\windows;%s;%s;%s;%s;%s;%%PATH%%"\r\n' "$WIN_PERL" "$WIN_EPOC_TOOLS" "$WIN_CYGWIN_GCC" "$WIN_COMMON_TOOLS" "$WIN_GCCE_BIN"
+            printf 'echo COMSPEC=%%COMSPEC%%\r\n'
+            printf 'echo PATH=%%PATH%%\r\n'
+            printf 'where cmd.exe\r\n'
+            printf 'where rcomp.exe\r\n'
             # EPOCROOT is drive-less by Symbian requirement; select Z: first so rooted paths resolve on Wine's mapped workspace drive, not C:.
             printf 'Z:\r\n'
             printf 'cd /d "%s"\r\n' "$WIN_GROUP"
