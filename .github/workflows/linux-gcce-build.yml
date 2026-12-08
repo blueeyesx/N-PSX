@@ -173,7 +173,7 @@ jobs:
             echo "ERROR: File CSL ARM GCCE tidak ditemukan di release $RELEASE_TAG!"
             exit 1
           fi
-          echo "File GCCE terdeteksi: $(basename "$GCCE_FILE") ($(du -h "$GCCE_FILE" | cut -f1))"
+          echo "File GCCE terdeteksi: $(basename "$GCCE_FILE")"
 
           mkdir -p "$SYMBIAN_BASE/gcce_tmp/step1"
           if [[ "${GCCE_FILE,,}" == *.exe ]]; then
@@ -182,41 +182,17 @@ jobs:
             7z x "$GCCE_FILE" -o"$SYMBIAN_BASE/gcce_tmp/step1" -y > /dev/null || unzip -q "$GCCE_FILE" -d "$SYMBIAN_BASE/gcce_tmp/step1" || true
           fi
 
-          echo "Isi awal arsip GCCE:"
-          ls -la "$SYMBIAN_BASE/gcce_tmp/step1"
-
-          # Ekstrak semua arsip bertingkat (.tar.bz2, .tar.gz, .tgz, .tar, .zip, .7z, .bz2, .gz)
-          mkdir -p "$SYMBIAN_BASE/gcce_tmp/step2"
-          find "$SYMBIAN_BASE/gcce_tmp/step1" -type f \( \
-            -iname "*.tar.bz2" -o -iname "*.tbz2" -o -iname "*.tar.gz" -o -iname "*.tgz" -o -iname "*.tar.xz" -o -iname "*.tar" \
-          \) | while read -r TAR_ARC; do
-            echo "Mengekstrak tarball: $(basename "$TAR_ARC")"
-            tar -xf "$TAR_ARC" -C "$SYMBIAN_BASE/gcce_tmp/step2" || true
-          done
-
-          find "$SYMBIAN_BASE/gcce_tmp/step1" -type f \( \
-            -iname "*.zip" -o -iname "*.7z" -o -iname "*.rar" -o -iname "*.bz2" -o -iname "*.gz" \
-          \) ! -iname "*.tar.*" | while read -r ARC_FILE; do
-            echo "Mengekstrak arsip: $(basename "$ARC_FILE")"
-            7z x "$ARC_FILE" -o"$SYMBIAN_BASE/gcce_tmp/step2" -y > /dev/null || true
-          done
-
-          # Jika masih menghasilkan .tar di step2, ekstrak lagi
-          find "$SYMBIAN_BASE/gcce_tmp/step2" -type f -iname "*.tar" | while read -r INNER_TAR; do
-            tar -xf "$INNER_TAR" -C "$SYMBIAN_BASE/gcce_tmp/step2" || true
-          done
-
-          # Bongkar installer .exe (jika ada) memakai 7z, cabextract, atau innoextract
-          INSTALLER_EXE=$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.exe" ! -iname "arm-none-symbianelf*" | head -n 1)
+          # Cari installer .exe (hanya kecualikan binary compiler arm-none-symbianelf-g++.exe)
+          INSTALLER_EXE=$(find "$SYMBIAN_BASE/gcce_tmp/step1" -type f -iname "*.exe" ! -iname "arm-none-symbianelf-g++.exe" | head -n 1)
           if [ -n "$INSTALLER_EXE" ]; then
-            echo "Membongkar installer EXE: $(basename "$INSTALLER_EXE")"
+            echo "Membongkar installer GCCE: $(basename "$INSTALLER_EXE")"
             mkdir -p "$SYMBIAN_BASE/gcce_tmp/exe_out"
             7z x "$INSTALLER_EXE" -o"$SYMBIAN_BASE/gcce_tmp/exe_out" -y > /dev/null || true
             cabextract -q -d "$SYMBIAN_BASE/gcce_tmp/exe_out" "$INSTALLER_EXE" 2>/dev/null || true
             innoextract -s -d "$SYMBIAN_BASE/gcce_tmp/exe_out" "$INSTALLER_EXE" 2>/dev/null || true
           fi
 
-          # Ekstrak semua .cab dan .msi yang ditemukan
+          # Ekstrak file .cab atau .msi hasil bongkaran jika ada
           find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "data1.cab" | while read -r CAB1; do
             unshield -d "$SYMBIAN_BASE/gcce_tmp/unshield_out" x "$CAB1" > /dev/null || true
           done
@@ -224,15 +200,22 @@ jobs:
             cabextract -q -d "$SYMBIAN_BASE/gcce_tmp/cab_out" "$OTHER_CAB" 2>/dev/null || true
           done
           find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "*.msi" | while read -r GCCE_MSI; do
-            echo "Mengekstrak MSI: $(basename "$GCCE_MSI")"
             msiextract -C "$SYMBIAN_BASE/gcce_tmp/msi_out" "$GCCE_MSI" > /dev/null || true
           done
 
-          # Fallback terakhir jika installer adalah InstallShield wrapper
+          # Jika masih belum terekstrak, jalankan silent installer via Wine (InstallShield & NSIS/Wise)
           if [ -z "$(find "$SYMBIAN_BASE/gcce_tmp" -type f -iname "arm-none-symbianelf-g++.exe")" ] && [ -n "$INSTALLER_EXE" ]; then
-            echo "Menjalankan installer GCCE via Wine..."
-            timeout 45s xvfb-run -a wine "$INSTALLER_EXE" /S /D="C:\\CSL_GCCE" || true
+            echo "Menjalankan silent installer GCCE via Wine (InstallShield mode)..."
+            timeout 35s xvfb-run -a wine "$INSTALLER_EXE" /s /v"/qn INSTALLDIR=C:\\CSL_GCCE" || true
             wineserver -k || true
+
+            if [ -z "$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-g++.exe")" ]; then
+              echo "Menjalankan silent installer GCCE via Wine (NSIS/Wise mode)..."
+              timeout 35s xvfb-run -a wine "$INSTALLER_EXE" /S /D="C:\\CSL_GCCE" || true
+              wineserver -k || true
+            fi
+
+            # Ekstrak jika installer meninggalkan data1.cab atau .msi di folder Temp Wine
             find "$C_DRIVE" -type f -iname "data1.cab" | while read -r WINE_CAB; do
               unshield -d "$SYMBIAN_BASE/gcce_tmp/wine_unshield" x "$WINE_CAB" > /dev/null || true
             done
@@ -245,14 +228,13 @@ jobs:
           if [ -n "$PRE_GCCE" ]; then
             cp -r --update=none "$(dirname "$PRE_GCCE")"/* "$GCCE_DIR/"
           fi
+          rm -rf "$SYMBIAN_BASE/gcce_tmp"
 
           GCCE_BIN_UNIX=$(find "$C_DRIVE" -type f -iname "arm-none-symbianelf-g++.exe" -exec dirname {} \; | head -n 1)
           if [ -z "$GCCE_BIN_UNIX" ]; then
-            echo "ERROR: arm-none-symbianelf-g++.exe tidak ditemukan! Daftar file di gcce_tmp:"
-            find "$SYMBIAN_BASE/gcce_tmp" -maxdepth 4
+            echo "ERROR: arm-none-symbianelf-g++.exe tidak ditemukan!"
             exit 1
           fi
-          rm -rf "$SYMBIAN_BASE/gcce_tmp"
 
           GCCE_BIN_WIN=$(echo "${GCCE_BIN_UNIX#$C_DRIVE}" | sed 's|^/|C:\\|; s|/|\\|g')
           echo "GCCE ditemukan di: $GCCE_BIN_WIN"
