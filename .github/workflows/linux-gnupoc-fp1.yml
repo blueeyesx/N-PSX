@@ -24,13 +24,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential git perl flex bison zlib1g-dev unzip curl unshield \
-            libc6:i386 ca-certificates python3
+            libc6:i386 zlib1g:i386 libstdc++6:i386 libgcc-s1:i386 ca-certificates python3
 
       - name: Install GnuPoc S60v3 toolchain
         run: |
           git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
-          sh setup.sh
+          # The upstream setup installs the FP2 base SDK and, by default, also installs FP1.
+          # Keep the FP1 SDK enabled; the build step explicitly selects env-fp1.sh.
+          WITH_FP1=1 sh setup.sh
 
       - name: Verify FP1 environment
         shell: bash
@@ -40,6 +42,8 @@ jobs:
           source ./env-fp1.sh
           echo "EPOCROOT=$EPOCROOT"
           test -d "$EPOCROOT/epoc32/include"
+          test -f "$EPOCROOT/epoc32/include/e32base.h"
+          echo "Verified S60 3rd Edition FP1 SDK (S60 3.1)"
           command -v bldmake
           command -v abld
           command -v arm-none-symbianelf-g++
