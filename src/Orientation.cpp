@@ -1,4 +1,3 @@
-#include <RRSensorApi.h>   // Sensor API plugin Forum Nokia untuk S60 3rd FP1 (cocokkan nama dengan SDK Anda)
 #include "Psx.h"
 
 COrientation* COrientation::NewL(MOrientObserver& aObs)
