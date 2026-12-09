@@ -1,0 +1,83 @@
+name: Test N-PSX with GnuPoc GCCE 3.4.3 (S60 FP1)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ test-gnupoc-fp1-toolchain ]
+    paths:
+      - ".github/workflows/linux-gnupoc-fp1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-npsx-fp1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout N-PSX (emulator source unchanged)
+        uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git perl flex bison zlib1g-dev unzip curl unshield \
+            libc6:i386 ca-certificates python3
+
+      - name: Install GnuPoc S60v3 toolchain
+        run: |
+          git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          sh setup.sh
+
+      - name: Verify FP1 environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          echo "EPOCROOT=$EPOCROOT"
+          test -d "$EPOCROOT/epoc32/include"
+          command -v bldmake
+          command -v abld
+          command -v arm-none-symbianelf-g++
+          arm-none-symbianelf-g++ --version
+          test "${EPOCROOT%/}" = "$RUNNER_TEMP/symbian-s60v3-toolchain/s60_31"
+
+      - name: Build N-PSX for S60 3rd FP1 (GCCE UREL)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          cd "$GITHUB_WORKSPACE/group"
+          bldmake bldfiles
+          abld build gcce urel
+          EXE="$EPOCROOT/epoc32/release/gcce/urel/NPSX.exe"
+          test -s "$EXE"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp -v "$EXE" "$GITHUB_WORKSPACE/output/NPSX.exe"
+          file "$GITHUB_WORKSPACE/output/NPSX.exe"
+          ls -lh "$GITHUB_WORKSPACE/output/NPSX.exe"
+
+      - name: Check SIS packaging tools
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          if command -v makesis >/dev/null 2>&1; then
+            echo "makesis tersedia: $(command -v makesis)"
+          else
+            echo "::warning::GnuPoc toolchain tidak menyertakan makesis. Build EXE tetap disimpan; pembuatan SIS/SISX memerlukan tahap packaging terpisah."
+            printf '%s\n' "SIS/SISX packaging pending: makesis is not included in this toolchain." > "$GITHUB_WORKSPACE/output/SIS-PACKAGING-NOTE.txt"
+          fi
+
+      - name: Upload N-PSX FP1 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: n-psx-gnupoc-fp1-build
+          path: output/
+          if-no-files-found: error
