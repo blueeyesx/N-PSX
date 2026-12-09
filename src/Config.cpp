@@ -87,7 +87,10 @@ void ConfigSave(RFs& aFs, const TPsxConfig& c)
     if (f.Replace(aFs, KCfgFile, EFileWrite) != KErrNone) return;
     TBuf8<256> b, lang, bios, game, drv;
     lang.Copy(c.iLang); drv.Append((TChar)PsxDrive());
-    bios.Copy(c.iBiosDir.Length() ? c.iBiosDir : _L("-")); game.Copy(c.iGameDir.Length() ? c.iGameDir : _L("-"));
+    if (c.iBiosDir.Length()) bios.Copy(c.iBiosDir);
+    else bios.Copy(_L("-"));
+    if (c.iGameDir.Length()) game.Copy(c.iGameDir);
+    else game.Copy(_L("-"));
     b.Format(_L8("%d %d %S %d %d %S %S %S %d %d"), (TInt)c.iOrient, c.iWallpaper, &lang, c.iFrameSkip, c.iNetPort, &drv, &bios, &game, c.iViewMode, c.iCpuMode);
     f.Write(b); f.Close();
     }
