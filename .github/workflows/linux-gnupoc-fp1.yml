@@ -6,6 +6,8 @@ on:
     branches: [ test-gnupoc-fp1-toolchain ]
     paths:
       - ".github/workflows/linux-gnupoc-fp1.yml"
+      - "group/NPSX.mmp"
+      - "inc/GlView.h"
 
 permissions:
   contents: read
@@ -30,57 +32,62 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
-          # The upstream setup installs the FP2 base SDK and, by default, also installs FP1.
-          # Keep the FP1 SDK enabled; the build step explicitly selects env-fp1.sh.
           WITH_FP1=1 sh setup.sh
 
-      - name: Extract and inspect OpenGL ES 1.1 SDK plug-in for FP1
+      - name: Install extracted OpenGL ES 1.1 FP1 plugin into SDK
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
           source ./env-fp1.sh
-          PLUGIN_DIR="$RUNNER_TEMP/opengles11-plugin"
-          EXTRACT_DIR="$PLUGIN_DIR/extracted"
-          mkdir -p "$PLUGIN_DIR" "$EXTRACT_DIR"
+
+          ARCHIVE="$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip"
           curl -fL --retry 3 \
-            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
-            -o "$RUNNER_TEMP/opengles11-plugin.zip"
-          echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  $RUNNER_TEMP/opengles11-plugin.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/opengles11-plugin.zip" -d "$PLUGIN_DIR"
-          INSTALLER="$PLUGIN_DIR/OpenGL Plugin.exe"
-          test -s "$INSTALLER"
-          echo "=== Installer file type ==="
-          file "$INSTALLER"
-          echo "=== InstallShield components ==="
-          unshield c "$INSTALLER" || true
-          echo "=== InstallShield file listing ==="
-          unshield l "$INSTALLER" | tee "$PLUGIN_DIR/unshield-file-list.txt" || true
-          echo "=== Extract InstallShield payload (if supported) ==="
-          unshield -d "$EXTRACT_DIR" x "$INSTALLER" || true
-          echo "=== SDK OpenGL-related files before plugin extraction ==="
-          find "$EPOCROOT/epoc32" -type f | grep -Ei '(egl|gles|opengl)' | sort | head -300 || true
-          echo "=== OpenGL-related files extracted from installer ==="
-          find "$EXTRACT_DIR" -type f | grep -Ei '(egl|gles|opengl|\\.(lib|dso)$)' | sort | head -500 || true
-          DEST="$EPOCROOT/epoc32/release/armv5/lib"
-          mkdir -p "$DEST"
-          for name in libEGL.dso libEGL.lib libGLES_CM.dso libGLES_CM.lib; do
-            src="$(find "$EXTRACT_DIR" "$EPOCROOT/epoc32" -type f -iname "$name" -print -quit)"
-            if [ -n "$src" ]; then
-              if [ "$src" != "$DEST/$name" ]; then cp -f "$src" "$DEST/$name"; fi
-              echo "Verified $name from $src"
-            else
-              echo "MISSING: $name"
-            fi
-          done
-          echo "=== Final FP1 ARMv5 OpenGL files ==="
-          find "$DEST" -maxdepth 1 -type f | grep -Ei '(egl|gles|opengl)' | sort || true
-          test -s "$DEST/libEGL.dso"
-          test -s "$DEST/libEGL.lib"
-          test -s "$DEST/libGLES_CM.dso"
-          test -s "$DEST/libGLES_CM.lib"
-          echo "Verified EGL and GLES import/runtime files for FP1"
-          
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/OpenGL_ES_1.1_S60_FP1_extracted.zip" \
+            -o "$ARCHIVE"
+          echo "f8d8f872580d705bd1bd6e5942e516adfaabdba24aa84bc55b729432f3fae95c  $ARCHIVE" | sha256sum -c -
+
+          PLUGIN_DIR="$RUNNER_TEMP/opengl-plugin"
+          mkdir -p "$PLUGIN_DIR"
+          unzip -q "$ARCHIVE" -d "$PLUGIN_DIR"
+
+          # The original plugin stores headers in lowercase 'gles'; N-PSX
+          # includes <GLES/egl.h> and <GLES/gl.h>, so install a case-matched copy.
+          HEADER_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/include/gles/egl.h' -printf '%h' -quit)"
+          test -n "$HEADER_SOURCE"
+          HEADER_DEST="$EPOCROOT/epoc32/include/GLES"
+          mkdir -p "$HEADER_DEST"
+          cp -f "$HEADER_SOURCE/egl.h" "$HEADER_DEST/egl.h"
+          cp -f "$HEADER_SOURCE/egltypes.h" "$HEADER_DEST/egltypes.h"
+          cp -f "$HEADER_SOURCE/gl.h" "$HEADER_DEST/gl.h"
+
+          GLES_LIB_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.lib' -printf '%h' -quit)"
+          GLES_DSO_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.dso' -printf '%h' -quit)"
+          test -n "$GLES_LIB_SOURCE"
+          test -n "$GLES_DSO_SOURCE"
+          LIB_DEST="$EPOCROOT/epoc32/release/armv5/lib"
+          mkdir -p "$LIB_DEST"
+          cp -f "$GLES_LIB_SOURCE/libGLES_CM.lib" "$LIB_DEST/libGLES_CM.lib"
+          cp -f "$GLES_DSO_SOURCE/libGLES_CM.dso" "$LIB_DEST/libGLES_CM.dso"
+
+          echo "=== Installed OpenGL ES headers ==="
+          ls -l "$HEADER_DEST"
+          echo "=== Installed ARMv5 GLES import/runtime libraries ==="
+          ls -l "$LIB_DEST/libGLES_CM.lib" "$LIB_DEST/libGLES_CM.dso"
+          test -s "$HEADER_DEST/egl.h"
+          test -s "$HEADER_DEST/egltypes.h"
+          test -s "$HEADER_DEST/gl.h"
+          test -s "$LIB_DEST/libGLES_CM.lib"
+          test -s "$LIB_DEST/libGLES_CM.dso"
+
+          # EGL is a separate link library. Do not fabricate it or rename GLES
+          # binaries to libEGL; report its availability for the link stage.
+          if [ -s "$LIB_DEST/libEGL.lib" ]; then
+            echo "EGL import library already present: $LIB_DEST/libEGL.lib"
+          else
+            echo "::warning::libEGL.lib is not supplied by this OpenGL ES plugin. The N-PSX MMP currently links libEGL.lib; the build will expose whether the selected FP1 SDK/toolchain supplies it elsewhere."
+          fi
+
       - name: Verify FP1 environment
         shell: bash
         run: |
@@ -123,7 +130,7 @@ jobs:
             echo "makesis tersedia: $(command -v makesis)"
           else
             echo "::warning::GnuPoc toolchain tidak menyertakan makesis. Build EXE tetap disimpan; pembuatan SIS/SISX memerlukan tahap packaging terpisah."
-            printf '%s\n' "SIS/SISX packaging pending: makesis is not included in this toolchain." > "$GITHUB_WORKSPACE/output/SIS-PACKAGING-NOTE.txt"
+            printf '%s\\n' "SIS/SISX packaging pending: makesis is not included in this toolchain." > "$GITHUB_WORKSPACE/output/SIS-PACKAGING-NOTE.txt"
           fi
 
       - name: Upload N-PSX FP1 build
