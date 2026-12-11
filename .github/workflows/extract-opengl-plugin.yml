@@ -18,51 +18,72 @@ jobs:
       - name: Install extraction tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file
+          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file binwalk cabextract
 
       - name: Download and verify original OpenGL plugin
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/opengl-source" "$RUNNER_TEMP/opengl-extracted"
+          mkdir -p "$RUNNER_TEMP/opengl-source" "$RUNNER_TEMP/opengl-extracted" "$RUNNER_TEMP/opengl-carved"
           curl -fL --retry 3 \
             "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
             -o "$RUNNER_TEMP/opengl-source/original-plugin.zip"
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  $RUNNER_TEMP/opengl-source/original-plugin.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/opengl-source/original-plugin.zip" -d "$RUNNER_TEMP/opengl-source"
-          test -s "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
-          file "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
-          7z l "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe" | tee "$RUNNER_TEMP/opengl-source/7z-list.txt"
+          INSTALLER="$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
+          test -s "$INSTALLER"
+          file "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/file-type.txt"
+          7z l "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-list.txt"
+          strings -a -n 6 "$INSTALLER" > "$RUNNER_TEMP/opengl-source/installer-strings.txt"
+          grep -Ei 'data[0-9]*\.cab|setup\.ini|setup\.inx|\.msi|\.cab|http|https|opengl|gles|egl|installshield' "$RUNNER_TEMP/opengl-source/installer-strings.txt" | head -500 > "$RUNNER_TEMP/opengl-source/relevant-strings.txt" || true
+          binwalk "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/binwalk-scan.txt"
+          binwalk -eM --run-as=root -C "$RUNNER_TEMP/opengl-carved" "$INSTALLER" > "$RUNNER_TEMP/opengl-source/binwalk-extract.txt" 2>&1 || true
+          7z x -y "-o$RUNNER_TEMP/opengl-extracted" "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-extract.txt"
+          find "$RUNNER_TEMP/opengl-extracted" "$RUNNER_TEMP/opengl-carved" -type f -printf '%p\n' | sort > "$RUNNER_TEMP/opengl-source/all-extracted-files.txt"
+          echo "=== Candidate installer references ==="
+          cat "$RUNNER_TEMP/opengl-source/relevant-strings.txt"
+          echo "=== Carved and extracted inventory ==="
+          cat "$RUNNER_TEMP/opengl-source/all-extracted-files.txt"
 
-      - name: Extract installer and collect OpenGL files only
+      - name: Package OpenGL payload when found
+        id: package
         shell: bash
         run: |
           set -euo pipefail
-          INSTALLER="$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
           EXTRACT="$RUNNER_TEMP/opengl-extracted"
+          CARVED="$RUNNER_TEMP/opengl-carved"
           PACKAGE="$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted"
-          mkdir -p "$EXTRACT" "$PACKAGE"
-          7z x -y "-o$EXTRACT" "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-extract.txt"
-          echo "=== Extracted file inventory ==="
-          find "$EXTRACT" -type f -printf '%P\n' | sort | tee "$RUNNER_TEMP/opengl-source/extracted-files.txt"
-          mapfile -d '' FILES < <(find "$EXTRACT" -type f \( -iname '*egl*' -o -iname '*gles*' -o -iname '*opengl*' \) -print0)
+          mkdir -p "$PACKAGE"
+          mapfile -d '' FILES < <(find "$EXTRACT" "$CARVED" -type f \( -iname '*egl*' -o -iname '*gles*' -o -iname '*opengl*' -o -iname 'data*.cab' -o -iname 'setup.inx' -o -iname '*.msi' \) -print0)
           if [ "${#FILES[@]}" -eq 0 ]; then
-            echo "::error::7-Zip did not expose any OpenGL/EGL/GLES payload files. No release asset was uploaded."
-            exit 1
+            echo "payload_found=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No OpenGL payload was exposed by the installer scan. Diagnostic files will be attached to the workflow run; no incomplete ZIP will be published."
+            exit 0
           fi
           for src in "${FILES[@]}"; do
-            rel="${src#"$EXTRACT"/}"
+            rel="${src#/}"
             mkdir -p "$PACKAGE/$(dirname "$rel")"
             cp -p "$src" "$PACKAGE/$rel"
           done
-          cp "$RUNNER_TEMP/opengl-source/extracted-files.txt" "$PACKAGE/"
-          cp "$RUNNER_TEMP/opengl-source/7z-list.txt" "$PACKAGE/"
-          cp "$RUNNER_TEMP/opengl-source/7z-extract.txt" "$PACKAGE/"
+          cp "$RUNNER_TEMP/opengl-source/"*.txt "$PACKAGE/" || true
           (cd "$RUNNER_TEMP" && zip -qr OpenGL_ES_1.1_S60_FP1_extracted.zip OpenGL_ES_1.1_S60_FP1_extracted)
           sha256sum "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip" | tee "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip.sha256"
-          ls -lh "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip"
+          echo "payload_found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload installer diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opengl-installer-diagnostics
+          path: |
+            ${{ runner.temp }}/opengl-source/
+            ${{ runner.temp }}/opengl-carved/
+            ${{ runner.temp }}/opengl-extracted/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload extracted OpenGL-only ZIP to SDK release
+        if: steps.package.outputs.payload_found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
