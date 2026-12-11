@@ -2,6 +2,9 @@ name: Inspect N95 Accelerometer SIS packages
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/inspect-n95-accelerometer-sis.yml
 
 permissions:
   contents: write
