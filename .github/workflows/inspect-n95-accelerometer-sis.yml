@@ -1,0 +1,85 @@
+name: Inspect N95 Accelerometer SIS packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SIS packages from this release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/input work/report
+          curl -fL --retry 3 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/N95_RD_Accelerometer_Plugin-295098.sis" \
+            -o work/input/N95_RD_Accelerometer_Plugin-295098.sis
+          curl -fL --retry 3 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis" \
+            -o work/input/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis
+
+      - name: Inspect package headers and embedded readable metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y file binutils
+          {
+            echo "N95 ACCELEROMETER SIS INSPECTION"
+            echo "Repository: blueeyesx/N-PSX"
+            echo "Release: sdks60v31"
+            echo "Inspection date (UTC): $(date -u +%FT%TZ)"
+            echo
+            for f in work/input/*.sis; do
+              echo "============================================================"
+              echo "FILE: $(basename "$f")"
+              echo "SIZE: $(stat -c '%s bytes' "$f")"
+              echo "SHA256:"
+              sha256sum "$f"
+              echo
+              echo "FILE IDENTIFICATION:"
+              file "$f" || true
+              echo
+              echo "FIRST 128 BYTES:"
+              od -An -tx1 -N128 "$f"
+              echo
+              echo "READABLE ASCII STRINGS (first 300):"
+              strings -a -n 4 "$f" | head -n 300 || true
+              echo
+              echo "UTF-16LE STRINGS (first 200):"
+              strings -el -n 4 "$f" | head -n 200 || true
+              echo
+              echo "EPOC MARKER OFFSETS:"
+              grep -aob 'EPOC' "$f" | head -n 100 || true
+              echo
+            done
+            echo "============================================================"
+            echo "LIMITATION:"
+            echo "This first-pass report inspects SIS headers and readable strings."
+            echo "It does NOT claim to unpack SISX controllers or decompress installed files."
+            echo "A real payload inventory requires a SIS/SISX-aware extractor."
+          } > work/report/N95_accelerometer_inspection.txt
+
+      - name: Package report
+        run: |
+          cd work
+          zip -r ../N95_accelerometer_inspection_report.zip report
+          cd ..
+
+      - name: Upload report to workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: N95-accelerometer-inspection-report
+          path: N95_accelerometer_inspection_report.zip
+          if-no-files-found: error
+
+      - name: Attach report ZIP to sdks60v31 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload sdks60v31 N95_accelerometer_inspection_report.zip \
+            --repo blueeyesx/N-PSX --clobber
