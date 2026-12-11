@@ -1,0 +1,68 @@
+name: Extract OpenGL ES 1.1 plugin and publish archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-opengl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file
+
+      - name: Download and verify original OpenGL plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/opengl-source" "$RUNNER_TEMP/opengl-extracted"
+          curl -fL --retry 3 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
+            -o "$RUNNER_TEMP/opengl-source/original-plugin.zip"
+          echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  $RUNNER_TEMP/opengl-source/original-plugin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/opengl-source/original-plugin.zip" -d "$RUNNER_TEMP/opengl-source"
+          test -s "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
+          file "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
+          7z l "$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe" | tee "$RUNNER_TEMP/opengl-source/7z-list.txt"
+
+      - name: Extract installer and collect OpenGL files only
+        shell: bash
+        run: |
+          set -euo pipefail
+          INSTALLER="$RUNNER_TEMP/opengl-source/OpenGL Plugin.exe"
+          EXTRACT="$RUNNER_TEMP/opengl-extracted"
+          PACKAGE="$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted"
+          mkdir -p "$EXTRACT" "$PACKAGE"
+          7z x -y "-o$EXTRACT" "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-extract.txt"
+          echo "=== Extracted file inventory ==="
+          find "$EXTRACT" -type f -printf '%P\n' | sort | tee "$RUNNER_TEMP/opengl-source/extracted-files.txt"
+          mapfile -d '' FILES < <(find "$EXTRACT" -type f \( -iname '*egl*' -o -iname '*gles*' -o -iname '*opengl*' \) -print0)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::7-Zip did not expose any OpenGL/EGL/GLES payload files. No release asset was uploaded."
+            exit 1
+          fi
+          for src in "${FILES[@]}"; do
+            rel="${src#"$EXTRACT"/}"
+            mkdir -p "$PACKAGE/$(dirname "$rel")"
+            cp -p "$src" "$PACKAGE/$rel"
+          done
+          cp "$RUNNER_TEMP/opengl-source/extracted-files.txt" "$PACKAGE/"
+          cp "$RUNNER_TEMP/opengl-source/7z-list.txt" "$PACKAGE/"
+          cp "$RUNNER_TEMP/opengl-source/7z-extract.txt" "$PACKAGE/"
+          (cd "$RUNNER_TEMP" && zip -qr OpenGL_ES_1.1_S60_FP1_extracted.zip OpenGL_ES_1.1_S60_FP1_extracted)
+          sha256sum "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip" | tee "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip.sha256"
+          ls -lh "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip"
+
+      - name: Upload extracted OpenGL-only ZIP to SDK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload sdks60v31 \
+            "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip" \
+            "$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --clobber
