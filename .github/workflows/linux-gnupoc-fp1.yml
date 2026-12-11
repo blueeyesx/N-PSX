@@ -51,15 +51,26 @@ jobs:
           mkdir -p "$PLUGIN_DIR"
           unzip -q "$ARCHIVE" -d "$PLUGIN_DIR"
 
-          # The original plugin stores headers in lowercase 'gles'; N-PSX
-          # includes <GLES/egl.h> and <GLES/gl.h>, so install a case-matched copy.
-          HEADER_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/include/gles/egl.h' -printf '%h' -quit)"
-          test -n "$HEADER_SOURCE"
+          # Header files may be stored in different subdirectories in
+          # the extracted plugin. Locate each file independently and
+          # case-insensitively, then install under the include names used by N-PSX.
+          EGL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egl.h' -print -quit)"
+          EGLTYPES_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egltypes.h' -print -quit)"
+          GL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'gl.h' -print -quit)"
+          for header in "$EGL_HEADER" "$EGLTYPES_HEADER" "$GL_HEADER"; do
+            if [ -z "$header" ] || [ ! -s "$header" ]; then
+              echo "::error::Required OpenGL ES header not found: $header"
+              echo "=== Available header files ==="
+              find "$PLUGIN_DIR" -type f -iname '*.h' -print | sort
+              exit 1
+            fi
+          done
+
           HEADER_DEST="$EPOCROOT/epoc32/include/GLES"
           mkdir -p "$HEADER_DEST"
-          cp -f "$HEADER_SOURCE/egl.h" "$HEADER_DEST/egl.h"
-          cp -f "$HEADER_SOURCE/egltypes.h" "$HEADER_DEST/egltypes.h"
-          cp -f "$HEADER_SOURCE/gl.h" "$HEADER_DEST/gl.h"
+          cp -f "$EGL_HEADER" "$HEADER_DEST/egl.h"
+          cp -f "$EGLTYPES_HEADER" "$HEADER_DEST/egltypes.h"
+          cp -f "$GL_HEADER" "$HEADER_DEST/gl.h"
 
           GLES_LIB_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.lib' -printf '%h' -quit)"
           GLES_DSO_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.dso' -printf '%h' -quit)"
