@@ -69,6 +69,12 @@ jobs:
           $files | Where-Object { $_.Extension -match '^\.(dll|exe|lib|dso|h|hrh|pkg)$' -or $_.Name -match 'sensor|accel|rrsensor|readme|license' } |
             Select-Object FullName, Length, Extension |
             Format-Table -AutoSize | Out-String -Width 300 | Set-Content report\SENSOR_RELEVANT_FILES.txt
+          Write-Host "=== Extracted payload inventory ==="
+          Get-ChildItem extracted -Recurse -File | Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+          Write-Host "=== Package metadata ==="
+          Get-Content report\extract-status.txt | Write-Host
+          Write-Host "=== Payload inventory TSV ==="
+          Get-Content report\PAYLOAD_FILE_INVENTORY.tsv | Write-Host
           $patterns = 'RRSensorApi|CRRSensorApi|MRRSensorDataListener|TRRSensorInfo|TRRSensorEvent|FindSensorsL|AddDataListener|Sensor|Accelerat|UID'
           Get-ChildItem extracted -Recurse -File | ForEach-Object {
             try {
