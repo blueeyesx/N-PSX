@@ -53,7 +53,7 @@ jobs:
           find "$PLUGIN_DIR" -type f | grep -Ei '(egl|gles|opengles)' | head -200 || true
           DEST="$EPOCROOT/epoc32/release/armv5/lib"
           mkdir -p "$DEST"
-          for name in libEGL.dso libEGL.lib libGLESv1_CM.dso libGLESv1_CM.lib; do
+          for name in libEGL.dso libEGL.lib libGLES_CM.dso libGLES_CM.lib; do
             src="$(find "$PLUGIN_DIR" -type f -iname "$name" -print -quit)"
             if [ -n "$src" ]; then
               cp -f "$src" "$DEST/$name"
@@ -66,7 +66,7 @@ jobs:
           echo "EPOCROOT=$EPOCROOT"
           find "$EPOCROOT/epoc32" -type f | grep -Ei '(libEGL|libGLESv1_CM|egl.*\.dso|gles.*\.dso)' | head -100 || true
           test -s "$DEST/libEGL.dso"
-          test -s "$DEST/libGLESv1_CM.dso"
+          test -s "$DEST/libGLES_CM.dso"
           echo "OpenGL ES 1.1 import libraries verified for FP1"
 
       - name: Verify FP1 environment
