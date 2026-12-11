@@ -3,7 +3,7 @@ name: Test N-PSX with GnuPoc GCCE 3.4.3 (S60 FP1)
 on:
   workflow_dispatch:
   push:
-    branches: [ test-gnupoc-fp1-toolchain ]
+    branches: [ main, test-gnupoc-fp1-toolchain ]
     paths:
       - ".github/workflows/linux-gnupoc-fp1.yml"
       - "group/NPSX.mmp"
