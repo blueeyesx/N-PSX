@@ -41,6 +41,35 @@ jobs:
           done < <(find "$RUNNER_TEMP/sensor-unpacked" -type f \( -iname '*.exe' -o -iname '*.msi' -o -iname '*.cab' \) -print0)
           echo "=== Installer file types ==="
           find "$RUNNER_TEMP/sensor-unpacked" -type f -exec file {} \;
+          # InstallShield 11 embeds CAB payloads inside the setup executable.
+          mkdir -p "$RUNNER_TEMP/sensor-cab" "$RUNNER_TEMP/sensor-binwalk"
+          while IFS= read -r -d '' installer; do
+            python3 - "$installer" "$RUNNER_TEMP/sensor-cab" <<'PY'
+          import pathlib, sys
+          src = pathlib.Path(sys.argv[1])
+          out = pathlib.Path(sys.argv[2])
+          data = src.read_bytes()
+          offsets, pos = [], 0
+          while True:
+              pos = data.find(b"MSCF", pos)
+              if pos < 0: break
+              offsets.append(pos); pos += 4
+          for i, start in enumerate(offsets):
+              stop = offsets[i+1] if i+1 < len(offsets) else len(data)
+              (out / f"{src.stem}-embedded-{i+1}.cab").write_bytes(data[start:stop])
+          print(f"{src}: CAB offsets={offsets}")
+          PY
+          done < <(find "$RUNNER_TEMP/sensor-unpacked" -type f -iname '*.exe' -print0)
+          while IFS= read -r -d '' cab; do
+            base="$(basename "$cab" .cab)"
+            mkdir -p "$RUNNER_TEMP/sensor-expanded/cabextract-$base" "$RUNNER_TEMP/sensor-expanded/unshield-$base"
+            cabextract -q -d "$RUNNER_TEMP/sensor-expanded/cabextract-$base" "$cab" || true
+            unshield l "$cab" > "$RUNNER_TEMP/sensor-expanded/$base-unshield-list.txt" 2>&1 || true
+            unshield x -d "$RUNNER_TEMP/sensor-expanded/unshield-$base" "$cab" > "$RUNNER_TEMP/sensor-expanded/$base-unshield-extract.txt" 2>&1 || true
+          done < <(find "$RUNNER_TEMP/sensor-cab" -type f -name '*.cab' -print0)
+          while IFS= read -r -d '' installer; do
+            binwalk -eM --run-as=root -C "$RUNNER_TEMP/sensor-binwalk" "$installer" || true
+          done < <(find "$RUNNER_TEMP/sensor-unpacked" -type f -iname '*.exe' -print0)
 
       - name: Package extracted Sensor plugin
         shell: bash
