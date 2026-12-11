@@ -47,7 +47,23 @@ jobs:
           unshield x -d "$RUNNER_TEMP/opengl-carved/unshield-bootstrap" "$RUNNER_TEMP/opengl-source/bootstrap.cab" > "$RUNNER_TEMP/opengl-source/unshield-bootstrap-extract.txt" 2>&1 || true
           cabextract -q -d "$RUNNER_TEMP/opengl-carved/cabextract-bootstrap" "$RUNNER_TEMP/opengl-source/bootstrap.cab" > "$RUNNER_TEMP/opengl-source/cabextract-bootstrap.txt" 2>&1 || true
           7z x -y "-o$RUNNER_TEMP/opengl-extracted" "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-extract.txt"
-          find "$RUNNER_TEMP/opengl-extracted" "$RUNNER_TEMP/opengl-carved" -type f -printf '%p\n' | sort > "$RUNNER_TEMP/opengl-source/all-extracted-files.txt"
+          # Try parsing the InstallShield executable overlay as a Disk1 file table.
+          git clone --depth 1 https://github.com/hifi/iss_extract.git "$RUNNER_TEMP/iss_extract"
+          make -C "$RUNNER_TEMP/iss_extract"
+          mkdir -p "$RUNNER_TEMP/iss-extracted"
+          (
+            cd "$RUNNER_TEMP/iss-extracted"
+            "$RUNNER_TEMP/iss_extract/iss_extract" l "$INSTALLER" > "$RUNNER_TEMP/opengl-source/iss-extract-list.txt" 2>&1 || true
+            "$RUNNER_TEMP/iss_extract/iss_extract" x "$INSTALLER" > "$RUNNER_TEMP/opengl-source/iss-extract-run.txt" 2>&1 || true
+            for cab in data1.cab data1.hdr data2.cab; do
+              if [ -s "$cab" ]; then
+                unshield l "$cab" > "$RUNNER_TEMP/opengl-source/unshield-$cab-list.txt" 2>&1 || true
+                unshield x -d "$RUNNER_TEMP/iss-extracted/unshield-$cab" "$cab" > "$RUNNER_TEMP/opengl-source/unshield-$cab-extract.txt" 2>&1 || true
+              fi
+            done
+            find . -maxdepth 2 -type f -exec cp --parents {} "$RUNNER_TEMP/iss-extracted/" \; || true
+          )
+          find "$RUNNER_TEMP/opengl-extracted" "$RUNNER_TEMP/opengl-carved" "$RUNNER_TEMP/iss-extracted" -type f -printf '%p\n' | sort > "$RUNNER_TEMP/opengl-source/all-extracted-files.txt"
           echo "=== Candidate installer references ==="
           cat "$RUNNER_TEMP/opengl-source/relevant-strings.txt"
           echo "=== Carved and extracted inventory ==="
@@ -60,9 +76,10 @@ jobs:
           set -euo pipefail
           EXTRACT="$RUNNER_TEMP/opengl-extracted"
           CARVED="$RUNNER_TEMP/opengl-carved"
+          ISS="$RUNNER_TEMP/iss-extracted"
           PACKAGE="$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted"
           mkdir -p "$PACKAGE"
-          mapfile -d '' FILES < <(find "$EXTRACT" "$CARVED" -type f \( -iname '*egl*' -o -iname '*gles*' -o -iname '*opengl*' -o -iname 'data*.cab' -o -iname 'setup.inx' -o -iname '*.msi' \) -print0)
+          mapfile -d '' FILES < <(find "$EXTRACT" "$CARVED" "$ISS" -type f \( -iname '*egl*' -o -iname '*gles*' -o -iname '*opengl*' -o -iname 'data*.cab' -o -iname 'setup.inx' -o -iname '*.msi' \) -print0)
           if [ "${#FILES[@]}" -eq 0 ]; then
             echo "payload_found=false" >> "$GITHUB_OUTPUT"
             echo "::warning::No OpenGL payload was exposed by the installer scan. Diagnostic files will be attached to the workflow run; no incomplete ZIP will be published."
