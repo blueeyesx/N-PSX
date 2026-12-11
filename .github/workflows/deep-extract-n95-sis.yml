@@ -19,39 +19,46 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path input, tools, extracted, report | Out-Null
-          $sisContents = "https://web.archive.org/web/20150618073505id_/http://symstuff.com/downloads/siscontents1772.zip"
-          Invoke-WebRequest -Uri $sisContents -OutFile tools\siscontents.zip
-          Expand-Archive -LiteralPath tools\siscontents.zip -DestinationPath tools\siscontents -Force
+          git clone --depth 1 https://github.com/IlSocio/Symbian-SISXplorer-Win.git tools\sisxplorer
+          $lib = Resolve-Path tools\sisxplorer\SISX\bin\Release
+          Copy-Item "$lib\SISX.dll" tools\SISX.dll
+          Copy-Item "$lib\Utility.dll" tools\Utility.dll
+          Copy-Item "$lib\zlib.net.dll" tools\zlib.net.dll
           $base = "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31"
           Invoke-WebRequest -Uri "$base/N95_RD_Accelerometer_Plugin-295098.sis" -OutFile input\N95_RD_Accelerometer_Plugin-295098.sis
           Invoke-WebRequest -Uri "$base/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis" -OutFile input\RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis
           Get-FileHash input\*.sis -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\SHA256.txt
-          Get-ChildItem tools\siscontents -Recurse -Filter extsis.exe | Select-Object -ExpandProperty FullName | Set-Content report\extractor-path.txt
-          if (-not (Test-Path (Get-Content report\extractor-path.txt | Select-Object -First 1))) { throw "extsis.exe was not found in SISContents archive" }
+          Get-FileHash tools\SISX.dll,tools\Utility.dll,tools\zlib.net.dll -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\extractor-hashes.txt
 
-      - name: Extract each SIS package separately
+      - name: Extract each SIS package with SISXplorer parser
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $extsis = Get-Content report\extractor-path.txt | Select-Object -First 1
-          $outputRoot = Join-Path (Get-Location).Path "extracted"
+          Add-Type -Path (Join-Path (Get-Location).Path "tools\zlib.net.dll")
+          Add-Type -Path (Join-Path (Get-Location).Path "tools\Utility.dll")
+          Add-Type -Path (Join-Path (Get-Location).Path "tools\SISX.dll")
           foreach ($sis in (Get-ChildItem input -Filter *.sis -File)) {
-            $target = Join-Path $outputRoot $sis.BaseName
+            $target = Join-Path (Join-Path (Get-Location).Path "extracted") $sis.BaseName
             New-Item -ItemType Directory -Force -Path $target | Out-Null
             "=== $($sis.Name) ===" | Add-Content report\extract-status.txt
-            $output = & $extsis -x -xcsd $sis.FullName -d $target 2>&1
-            $exitCode = $LASTEXITCODE
-            ($output | Out-String) | Add-Content report\extract-status.txt
-            "Exit code: $exitCode" | Add-Content report\extract-status.txt
+            try {
+              $unpacker = [SISX.SISXUnpacker]::new($sis.FullName)
+              "Package name: $($unpacker.Name)" | Add-Content report\extract-status.txt
+              "UID1: 0x$($unpacker.sisFile.hdr.uid1.ToString('X8'))" | Add-Content report\extract-status.txt
+              "UID2: 0x$($unpacker.sisFile.hdr.uid2.ToString('X8'))" | Add-Content report\extract-status.txt
+              "UID3: 0x$($unpacker.sisFile.hdr.uid3.ToString('X8'))" | Add-Content report\extract-status.txt
+              $unpacker.ExtractInDir($target)
+              "Extraction: OK" | Add-Content report\extract-status.txt
+            } catch {
+              "Extraction: FAILED - $($_.Exception.ToString())" | Add-Content report\extract-status.txt
+            }
           }
           Get-ChildItem extracted -Recurse -File | ForEach-Object {
             $rel = $_.FullName.Substring((Resolve-Path extracted).Path.Length).TrimStart([char]92)
             "$($_.Length)" + [char]9 + $rel
           } | Set-Content report\PAYLOAD_FILE_INVENTORY.tsv
           if (-not (Get-ChildItem extracted -Recurse -File -ErrorAction SilentlyContinue)) {
-            $help = & $extsis 2>&1
-            ($help | Out-String) | Set-Content report\extsis-usage.txt
-            throw "SISContents did not extract payload files. Diagnostic output saved in report."
+            throw "SISXplorer parser did not extract any payload files. See report\extract-status.txt"
           }
 
       - name: Identify DLLs, headers, libraries, UIDs and E32 binaries
