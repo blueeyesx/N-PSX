@@ -18,7 +18,7 @@ jobs:
       - name: Install extraction tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file
+          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file cabextract unshield binwalk
 
       - name: Download and verify original Sensor plugin
         shell: bash
@@ -51,6 +51,14 @@ jobs:
           cp -a "$RUNNER_TEMP/sensor-unpacked/." "$PACKAGE/original-archive-contents/"
           if [ -d "$RUNNER_TEMP/sensor-expanded" ]; then
             cp -a "$RUNNER_TEMP/sensor-expanded/." "$PACKAGE/expanded-installers/"
+          fi
+          if [ -d "$RUNNER_TEMP/sensor-cab" ]; then
+            mkdir -p "$PACKAGE/embedded-cab-files"
+            cp -a "$RUNNER_TEMP/sensor-cab/." "$PACKAGE/embedded-cab-files/"
+          fi
+          if [ -d "$RUNNER_TEMP/sensor-binwalk" ]; then
+            mkdir -p "$PACKAGE/binwalk-extraction"
+            cp -a "$RUNNER_TEMP/sensor-binwalk/." "$PACKAGE/binwalk-extraction/" || true
           fi
           find "$PACKAGE" -type f -printf '%P\n' | sort > "$PACKAGE/FILE_INVENTORY.txt"
           (cd "$RUNNER_TEMP" && zip -qr Sensor_plugin_S60_3rd_ed_extracted.zip Sensor_plugin_S60_3rd_ed_extracted)
