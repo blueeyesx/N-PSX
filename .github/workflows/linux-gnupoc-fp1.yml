@@ -34,6 +34,32 @@ jobs:
           # Keep the FP1 SDK enabled; the build step explicitly selects env-fp1.sh.
           WITH_FP1=1 sh setup.sh
 
+      - name: Install OpenGL ES 1.1 SDK plug-in for FP1
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          PLUGIN_DIR="$RUNNER_TEMP/opengles11-plugin"
+          mkdir -p "$PLUGIN_DIR"
+          curl -fL --retry 3 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
+            -o "$RUNNER_TEMP/opengles11-plugin.zip"
+          echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  $RUNNER_TEMP/opengles11-plugin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/opengles11-plugin.zip" -d "$PLUGIN_DIR"
+          DEST="$EPOCROOT/epoc32/release/armv5/lib"
+          mkdir -p "$DEST"
+          for name in libEGL.dso libEGL.lib libGLESv1_CM.dso libGLESv1_CM.lib; do
+            src="$(find "$PLUGIN_DIR" -type f -iname "$name" -print -quit)"
+            if [ -n "$src" ]; then
+              cp -f "$src" "$DEST/$name"
+              echo "Installed $name from OpenGL ES 1.1 plug-in"
+            fi
+          done
+          test -s "$DEST/libEGL.dso"
+          test -s "$DEST/libGLESv1_CM.dso"
+          echo "OpenGL ES 1.1 import libraries verified for FP1"
+          
       - name: Verify FP1 environment
         shell: bash
         run: |
