@@ -51,26 +51,42 @@ jobs:
           mkdir -p "$PLUGIN_DIR"
           unzip -q "$ARCHIVE" -d "$PLUGIN_DIR"
 
-          # Header files may be stored in different subdirectories in
-          # the extracted plugin. Locate each file independently and
-          # case-insensitively, then install under the include names used by N-PSX.
-          EGL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egl.h' -print -quit)"
-          EGLTYPES_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egltypes.h' -print -quit)"
-          GL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'gl.h' -print -quit)"
-          for header in "$EGL_HEADER" "$EGLTYPES_HEADER" "$GL_HEADER"; do
+          # Prefer the genuine gl.h shipped with the installed S60 3rd FP1 base SDK.
+          # The extracted OpenGL plugin archive contains egl.h/egltypes.h but may omit gl.h.
+          SDK_GL_HEADER="$(find "$EPOCROOT/epoc32/include" -type f -iname 'gl.h' -print -quit || true)"
+          PLUGIN_EGL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egl.h' -print -quit)"
+          PLUGIN_EGLTYPES_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egltypes.h' -print -quit)"
+          PLUGIN_GL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'gl.h' -print -quit)"
+
+          if [ -n "$SDK_GL_HEADER" ] && [ -s "$SDK_GL_HEADER" ]; then
+            GL_HEADER="$SDK_GL_HEADER"
+            echo "Using genuine gl.h from S60 FP1 base SDK: $GL_HEADER"
+          elif [ -n "$PLUGIN_GL_HEADER" ] && [ -s "$PLUGIN_GL_HEADER" ]; then
+            GL_HEADER="$PLUGIN_GL_HEADER"
+            echo "Using gl.h from extracted OpenGL ES plugin: $GL_HEADER"
+          else
+            echo "::error::gl.h was not found in either the installed S60 FP1 base SDK or the extracted OpenGL ES plugin."
+            echo "=== SDK header search ==="
+            find "$EPOCROOT/epoc32/include" -type f -iname '*.h' -print | grep -iE '/(gles|gles|opengles|gl)/|gl\.h$' | sort || true
+            echo "=== Plugin header files ==="
+            find "$PLUGIN_DIR" -type f -iname '*.h' -print | sort
+            exit 1
+          fi
+
+          for header in "$PLUGIN_EGL_HEADER" "$PLUGIN_EGLTYPES_HEADER" "$GL_HEADER"; do
             if [ -z "$header" ] || [ ! -s "$header" ]; then
-              echo "::error::Required OpenGL ES header not found: $header"
-              echo "=== Available header files ==="
-              find "$PLUGIN_DIR" -type f -iname '*.h' -print | sort
+              echo "::error::Required OpenGL ES header missing or empty: $header"
               exit 1
             fi
           done
 
-          HEADER_DEST="$EPOCROOT/epoc32/include/GLES"
-          mkdir -p "$HEADER_DEST"
-          cp -f "$EGL_HEADER" "$HEADER_DEST/egl.h"
-          cp -f "$EGLTYPES_HEADER" "$HEADER_DEST/egltypes.h"
-          cp -f "$GL_HEADER" "$HEADER_DEST/gl.h"
+          # Install both include spellings for Linux case-sensitive filesystems.
+          for INCLUDE_DIR in "$EPOCROOT/epoc32/include/GLES" "$EPOCROOT/epoc32/include/gles"; do
+            mkdir -p "$INCLUDE_DIR"
+            cp -f "$PLUGIN_EGL_HEADER" "$INCLUDE_DIR/egl.h"
+            cp -f "$PLUGIN_EGLTYPES_HEADER" "$INCLUDE_DIR/egltypes.h"
+            cp -f "$GL_HEADER" "$INCLUDE_DIR/gl.h"
+          done
 
           GLES_LIB_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.lib' -printf '%h' -quit)"
           GLES_DSO_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.dso' -printf '%h' -quit)"
