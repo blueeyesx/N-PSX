@@ -81,11 +81,18 @@ jobs:
           done
 
           # Install both include spellings for Linux case-sensitive filesystems.
+          HEADER_DEST="$EPOCROOT/epoc32/include/GLES"
           for INCLUDE_DIR in "$EPOCROOT/epoc32/include/GLES" "$EPOCROOT/epoc32/include/gles"; do
             mkdir -p "$INCLUDE_DIR"
-            cp -f "$PLUGIN_EGL_HEADER" "$INCLUDE_DIR/egl.h"
-            cp -f "$PLUGIN_EGLTYPES_HEADER" "$INCLUDE_DIR/egltypes.h"
-            cp -f "$GL_HEADER" "$INCLUDE_DIR/gl.h"
+            for pair in "$PLUGIN_EGL_HEADER:egl.h" "$PLUGIN_EGLTYPES_HEADER:egltypes.h" "$GL_HEADER:gl.h"; do
+              SOURCE_FILE="${pair%:*}"
+              TARGET_FILE="$INCLUDE_DIR/${pair##*:}"
+              if [ "$(realpath "$SOURCE_FILE")" != "$(realpath -m "$TARGET_FILE")" ]; then
+                cp -f "$SOURCE_FILE" "$TARGET_FILE"
+              else
+                echo "Already in place: $TARGET_FILE"
+              fi
+            done
           done
 
           GLES_LIB_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.lib' -printf '%h' -quit)"
