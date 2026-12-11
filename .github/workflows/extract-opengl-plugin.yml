@@ -18,7 +18,7 @@ jobs:
       - name: Install extraction tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file binwalk cabextract
+          sudo apt-get install -y --no-install-recommends p7zip-full unzip zip file binwalk cabextract unshield
 
       - name: Download and verify original OpenGL plugin
         shell: bash
@@ -38,6 +38,14 @@ jobs:
           grep -Ei 'data[0-9]*\.cab|setup\.ini|setup\.inx|\.msi|\.cab|http|https|opengl|gles|egl|installshield' "$RUNNER_TEMP/opengl-source/installer-strings.txt" | head -500 > "$RUNNER_TEMP/opengl-source/relevant-strings.txt" || true
           binwalk "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/binwalk-scan.txt"
           binwalk -eM --run-as=root -C "$RUNNER_TEMP/opengl-carved" "$INSTALLER" > "$RUNNER_TEMP/opengl-source/binwalk-extract.txt" 2>&1 || true
+          # InstallShield 11 embeds a protected cabinet after the bootstrap CAB.
+          dd if="$INSTALLER" of="$RUNNER_TEMP/opengl-source/embedded-data.cab" bs=1 skip=6052054 status=none
+          unshield l "$RUNNER_TEMP/opengl-source/embedded-data.cab" > "$RUNNER_TEMP/opengl-source/unshield-embedded-list.txt" 2>&1 || true
+          unshield x -d "$RUNNER_TEMP/opengl-carved/unshield-embedded" "$RUNNER_TEMP/opengl-source/embedded-data.cab" > "$RUNNER_TEMP/opengl-source/unshield-embedded-extract.txt" 2>&1 || true
+          dd if="$INSTALLER" of="$RUNNER_TEMP/opengl-source/bootstrap.cab" bs=1 skip=5027528 count=543349 status=none
+          unshield l "$RUNNER_TEMP/opengl-source/bootstrap.cab" > "$RUNNER_TEMP/opengl-source/unshield-bootstrap-list.txt" 2>&1 || true
+          unshield x -d "$RUNNER_TEMP/opengl-carved/unshield-bootstrap" "$RUNNER_TEMP/opengl-source/bootstrap.cab" > "$RUNNER_TEMP/opengl-source/unshield-bootstrap-extract.txt" 2>&1 || true
+          cabextract -q -d "$RUNNER_TEMP/opengl-carved/cabextract-bootstrap" "$RUNNER_TEMP/opengl-source/bootstrap.cab" > "$RUNNER_TEMP/opengl-source/cabextract-bootstrap.txt" 2>&1 || true
           7z x -y "-o$RUNNER_TEMP/opengl-extracted" "$INSTALLER" | tee "$RUNNER_TEMP/opengl-source/7z-extract.txt"
           find "$RUNNER_TEMP/opengl-extracted" "$RUNNER_TEMP/opengl-carved" -type f -printf '%p\n' | sort > "$RUNNER_TEMP/opengl-source/all-extracted-files.txt"
           echo "=== Candidate installer references ==="
