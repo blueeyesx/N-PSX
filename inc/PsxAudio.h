@@ -3,7 +3,7 @@
 #ifndef PSXAUDIO_H
 #define PSXAUDIO_H
 #include <e32base.h>
-#include <MdaAudioOutputStream.h>
+#include <mdaaudiooutputstream.h>
 #include <mda/common/audio.h>
 #include "Spu.h"
 
