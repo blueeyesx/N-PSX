@@ -80,13 +80,10 @@ jobs:
           test -s "$LIB_DEST/libGLES_CM.lib"
           test -s "$LIB_DEST/libGLES_CM.dso"
 
-          # EGL is a separate link library. Do not fabricate it or rename GLES
-          # binaries to libEGL; report its availability for the link stage.
-          if [ -s "$LIB_DEST/libEGL.lib" ]; then
-            echo "EGL import library already present: $LIB_DEST/libEGL.lib"
-          else
-            echo "::warning::libEGL.lib is not supplied by this OpenGL ES plugin. The N-PSX MMP currently links libEGL.lib; the build will expose whether the selected FP1 SDK/toolchain supplies it elsewhere."
-          fi
+          # S60 OpenGL ES 1.1 uses libGLES_CM.lib as the import library
+          # for both EGL and GLES. N-PSX therefore links only this library;
+          # do not fabricate or rename a separate libEGL library.
+          echo "Using libGLES_CM.lib for EGL + OpenGL ES imports."
 
       - name: Verify FP1 environment
         shell: bash
