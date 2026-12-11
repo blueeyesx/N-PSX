@@ -34,7 +34,7 @@ jobs:
           # Keep the FP1 SDK enabled; the build step explicitly selects env-fp1.sh.
           WITH_FP1=1 sh setup.sh
 
-      - name: Install OpenGL ES 1.1 SDK plug-in for FP1
+      - name: Inspect and install OpenGL ES 1.1 SDK plug-in for FP1
         shell: bash
         run: |
           set -euo pipefail
@@ -46,20 +46,29 @@ jobs:
             "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/opengl_es_1.1_plug-in_for_s60_3_0_sdk.zip" \
             -o "$RUNNER_TEMP/opengles11-plugin.zip"
           echo "5a7593ce59d2940b331f8de19c947c6c3aaf855e327dfd67dca10e155044df18  $RUNNER_TEMP/opengles11-plugin.zip" | sha256sum -c -
+          echo "=== OpenGL plugin archive contents ==="
+          unzip -Z1 "$RUNNER_TEMP/opengles11-plugin.zip" | sed -n '1,240p'
           unzip -q "$RUNNER_TEMP/opengles11-plugin.zip" -d "$PLUGIN_DIR"
+          echo "=== Candidate EGL/GLES files ==="
+          find "$PLUGIN_DIR" -type f | grep -Ei '(egl|gles|opengles)' | head -200 || true
           DEST="$EPOCROOT/epoc32/release/armv5/lib"
           mkdir -p "$DEST"
           for name in libEGL.dso libEGL.lib libGLESv1_CM.dso libGLESv1_CM.lib; do
             src="$(find "$PLUGIN_DIR" -type f -iname "$name" -print -quit)"
             if [ -n "$src" ]; then
               cp -f "$src" "$DEST/$name"
-              echo "Installed $name from OpenGL ES 1.1 plug-in"
+              echo "Installed $name from $src"
+            else
+              echo "Not found in archive: $name"
             fi
           done
+          echo "=== SDK destination ==="
+          echo "EPOCROOT=$EPOCROOT"
+          find "$EPOCROOT/epoc32" -type f | grep -Ei '(libEGL|libGLESv1_CM|egl.*\.dso|gles.*\.dso)' | head -100 || true
           test -s "$DEST/libEGL.dso"
           test -s "$DEST/libGLESv1_CM.dso"
           echo "OpenGL ES 1.1 import libraries verified for FP1"
-          
+
       - name: Verify FP1 environment
         shell: bash
         run: |
