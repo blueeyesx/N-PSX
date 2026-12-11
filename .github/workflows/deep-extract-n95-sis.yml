@@ -29,22 +29,29 @@ jobs:
           Get-ChildItem tools\siscontents -Recurse -Filter extsis.exe | Select-Object -ExpandProperty FullName | Set-Content report\extractor-path.txt
           if (-not (Test-Path (Get-Content report\extractor-path.txt | Select-Object -First 1))) { throw "extsis.exe was not found in SISContents archive" }
 
-      - name: Extract SIS and SISX payloads with SISContents
+      - name: Extract each SIS package separately
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $extsis = Get-Content report\extractor-path.txt | Select-Object -First 1
-          $inputDir = (Resolve-Path input).Path
-          $outputDir = (Join-Path (Get-Location).Path "extracted")
-          & $extsis -x -xcsd (Join-Path $inputDir "*.sis") -d $outputDir
-          $exitCode = $LASTEXITCODE
-          "SISContents exit code: $exitCode" | Set-Content report\extract-status.txt
+          $outputRoot = Join-Path (Get-Location).Path "extracted"
+          foreach ($sis in (Get-ChildItem input -Filter *.sis -File)) {
+            $target = Join-Path $outputRoot $sis.BaseName
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            "=== $($sis.Name) ===" | Add-Content report\extract-status.txt
+            $output = & $extsis -x -xcsd $sis.FullName -d $target 2>&1
+            $exitCode = $LASTEXITCODE
+            ($output | Out-String) | Add-Content report\extract-status.txt
+            "Exit code: $exitCode" | Add-Content report\extract-status.txt
+          }
           Get-ChildItem extracted -Recurse -File | ForEach-Object {
             $rel = $_.FullName.Substring((Resolve-Path extracted).Path.Length).TrimStart([char]92)
             "$($_.Length)" + [char]9 + $rel
           } | Set-Content report\PAYLOAD_FILE_INVENTORY.tsv
           if (-not (Get-ChildItem extracted -Recurse -File -ErrorAction SilentlyContinue)) {
-            throw "SISContents did not extract any payload files. See workflow log."
+            $help = & $extsis 2>&1
+            ($help | Out-String) | Set-Content report\extsis-usage.txt
+            throw "SISContents did not extract payload files. Diagnostic output saved in report."
           }
 
       - name: Identify DLLs, headers, libraries, UIDs and E32 binaries
@@ -74,8 +81,7 @@ jobs:
             "Deep SIS extraction report"
             "Generated UTC: $((Get-Date).ToUniversalTime().ToString('o'))"
             ""
-            "This report inventories extracted installation payloads. SISContents extracts the PKG script and installed files."
-            "Presence of a runtime DLL does not by itself prove that the SDK import library/header is included."
+            "This report inventories extracted installation payloads. Presence of a runtime DLL does not prove that an SDK import library/header is included."
           ) | Set-Content report\README.txt
 
       - name: Publish extracted payload and report to GitHub Release
