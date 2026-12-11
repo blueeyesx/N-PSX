@@ -25,4 +25,3 @@ LIBRARY efsrv.lib estor.lib bafl.lib fbscli.lib bitgdi.lib gdi.lib
 LIBRARY libGLES_CM.lib
 LIBRARY esock.lib insock.lib commdb.lib bluetooth.lib btmanclient.lib
 LIBRARY imageconversion.lib bitmaptransforms.lib sendui.lib mediaclientaudiostream.lib
-LIBRARY RRSensorApi.lib
