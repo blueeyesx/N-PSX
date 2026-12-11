@@ -1,0 +1,88 @@
+name: Deep extract N95 accelerometer SIS packages
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/deep-extract-n95-sis.yml
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download SISContents and N95 SIS packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path input, tools, extracted, report | Out-Null
+          $sisContents = "https://web.archive.org/web/20150618073505id_/http://symstuff.com/downloads/siscontents1772.zip"
+          Invoke-WebRequest -Uri $sisContents -OutFile tools\siscontents.zip
+          Expand-Archive -LiteralPath tools\siscontents.zip -DestinationPath tools\siscontents -Force
+          $base = "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31"
+          Invoke-WebRequest -Uri "$base/N95_RD_Accelerometer_Plugin-295098.sis" -OutFile input\N95_RD_Accelerometer_Plugin-295098.sis
+          Invoke-WebRequest -Uri "$base/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis" -OutFile input\RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis
+          Get-FileHash input\*.sis -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\SHA256.txt
+          Get-ChildItem tools\siscontents -Recurse -Filter extsis.exe | Select-Object -ExpandProperty FullName | Set-Content report\extractor-path.txt
+          if (-not (Test-Path (Get-Content report\extractor-path.txt | Select-Object -First 1))) { throw "extsis.exe was not found in SISContents archive" }
+
+      - name: Extract SIS and SISX payloads with SISContents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $extsis = Get-Content report\extractor-path.txt | Select-Object -First 1
+          $inputDir = (Resolve-Path input).Path
+          $outputDir = (Join-Path (Get-Location).Path "extracted")
+          & $extsis -x -xcsd (Join-Path $inputDir "*.sis") -d $outputDir
+          $exitCode = $LASTEXITCODE
+          "SISContents exit code: $exitCode" | Set-Content report\extract-status.txt
+          Get-ChildItem extracted -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring((Resolve-Path extracted).Path.Length).TrimStart([char]92)
+            "$($_.Length)" + [char]9 + $rel
+          } | Set-Content report\PAYLOAD_FILE_INVENTORY.tsv
+          if (-not (Get-ChildItem extracted -Recurse -File -ErrorAction SilentlyContinue)) {
+            throw "SISContents did not extract any payload files. See workflow log."
+          }
+
+      - name: Identify DLLs, headers, libraries, UIDs and E32 binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = Get-ChildItem extracted -Recurse -File
+          $files | Where-Object { $_.Extension -match '^\.(dll|exe|lib|dso|h|hrh|pkg)$' -or $_.Name -match 'sensor|accel|rrsensor|readme|license' } |
+            Select-Object FullName, Length, Extension |
+            Format-Table -AutoSize | Out-String -Width 300 | Set-Content report\SENSOR_RELEVANT_FILES.txt
+          $patterns = 'RRSensorApi|CRRSensorApi|MRRSensorDataListener|TRRSensorInfo|TRRSensorEvent|FindSensorsL|AddDataListener|Sensor|Accelerat|UID'
+          Get-ChildItem extracted -Recurse -File | ForEach-Object {
+            try {
+              $bytes = [IO.File]::ReadAllBytes($_.FullName)
+              $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+              $unicode = [Text.Encoding]::Unicode.GetString($bytes)
+              $hits = @()
+              foreach ($p in $patterns.Split('|')) {
+                if ($ascii -match [regex]::Escape($p) -or $unicode -match [regex]::Escape($p)) { $hits += $p }
+              }
+              if ($hits.Count -gt 0) {
+                "$($_.FullName): $($hits -join ', ')" | Add-Content report\BINARY_STRING_HITS.txt
+              }
+            } catch {}
+          }
+          @(
+            "Deep SIS extraction report"
+            "Generated UTC: $((Get-Date).ToUniversalTime().ToString('o'))"
+            ""
+            "This report inventories extracted installation payloads. SISContents extracts the PKG script and installed files."
+            "Presence of a runtime DLL does not by itself prove that the SDK import library/header is included."
+          ) | Set-Content report\README.txt
+
+      - name: Publish extracted payload and report to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Compress-Archive -Path extracted, report -DestinationPath N95_accelerometer_SIS_deep_extraction.zip -Force
+          gh release upload sdks60v31 N95_accelerometer_SIS_deep_extraction.zip --repo blueeyesx/N-PSX --clobber
