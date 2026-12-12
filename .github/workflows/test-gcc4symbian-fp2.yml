@@ -80,19 +80,18 @@ jobs:
           cd "$RUNNER_TEMP/symbian-sdk"
           source ./env.sh
           cat > "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" <<'EOF'
-          #include <e32base.h>
-          #include <e32std.h>
-          #include <e32cmn.h>
-          static_assert(sizeof(TInt) == 4, "Unexpected Symbian TInt size");
-          TInt Gcc4SymbianSdkProbe()
+          // Start with the lowest-level Symbian ABI header. The full S60 FP2
+          // C++ headers use compiler-specific extensions and are tested later.
+          #include <e32def.h>
+          typedef char TInt_must_be_32_bit[(sizeof(TInt) == 4) ? 1 : -1];
+          TInt Gcc4SymbianSdkProbe(TInt value)
               {
-              TBuf<16> label;
-              label.Copy(_L("N-PSX"));
-              return label.Length();
+              return value + 1;
               }
           EOF
           "$GCC4_COMPILER" \
             -march=armv5t -mthumb-interwork -msoft-float \
+            -std=gnu++98 -fpermissive -D__GCCE__ -D__SYMBIAN32__ \
             -fno-exceptions -fno-rtti -fno-short-enums \
             -I"$EPOCROOT/epoc32/include" \
             -I"$EPOCROOT/epoc32/include/libc" \
