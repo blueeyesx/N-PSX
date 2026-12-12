@@ -202,3 +202,39 @@ jobs:
           $ErrorActionPreference = "Stop"
           Compress-Archive -Path extracted, sdk-plugin, report -DestinationPath N95_accelerometer_SIS_deep_extraction.zip -Force
           gh release upload sdks60v31 N95_accelerometer_SIS_deep_extraction.zip --repo blueeyesx/N-PSX --clobber
+
+  installshield:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download Sensor SDK installer and install InstallShield extractor
+        run: |
+          set -euo pipefail
+          mkdir -p input extracted report
+          curl -fL "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/Sensor_plugin_S60_3rd_ed.zip" -o input/Sensor_plugin_S60_3rd_ed.zip
+          unzip -o input/Sensor_plugin_S60_3rd_ed.zip -d input/sensor-sdk
+          sudo apt-get update
+          sudo apt-get install -y unshield p7zip-full
+          find input -type f -maxdepth 4 -printf '%s\t%p\n' | tee report/INSTALLSHIELD_INPUT_INVENTORY.tsv
+      - name: Extract InstallShield payload
+        run: |
+          set -euo pipefail
+          installer="$(find input -type f -iname 'Sensor_plugin_S60_3rd_ed.exe' -print -quit)"
+          test -n "$installer"
+          unshield -D 2>&1 | tee report/UNSHIELD_VERSION.txt || true
+          unshield l "$installer" 2>&1 | tee report/UNSHIELD_LIST.txt
+          mkdir -p extracted/sensor-plugin
+          unshield x -d extracted/sensor-plugin "$installer" 2>&1 | tee report/UNSHIELD_EXTRACT.txt
+          find extracted -type f -printf '%s\t%p\n' | tee report/INSTALLSHIELD_EXTRACTED_INVENTORY.tsv
+          find extracted -type f \( -iname '*.h' -o -iname '*.hrh' -o -iname '*.lib' -o -iname '*.dso' -o -iname '*sensor*' -o -iname '*accel*' \) -print | tee report/INSTALLSHIELD_SENSOR_FILES.txt
+          if [ ! -s report/INSTALLSHIELD_EXTRACTED_INVENTORY.tsv ]; then
+            echo "InstallShield extractor produced no files" >&2
+            exit 1
+          fi
+      - name: Publish InstallShield extraction report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip -qr N95_sensor_installshield_extraction.zip extracted report
+          gh release upload sdks60v31 N95_sensor_installshield_extraction.zip --repo blueeyesx/N-PSX --clobber
