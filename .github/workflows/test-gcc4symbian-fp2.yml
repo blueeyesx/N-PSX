@@ -93,6 +93,7 @@ jobs:
             -march=armv5t -mthumb-interwork -msoft-float \
             -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \
             -fno-exceptions -fno-rtti -fno-short-enums \
+            -include "$GCCE_HEADER" \
             -I"$EPOCROOT/epoc32/include" \
             -I"$EPOCROOT/epoc32/include/libc" \
             -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \
@@ -106,6 +107,15 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/symbian-sdk"
           source ./env.sh
+          # Symbian GCCE builds pre-include the SDK's compiler adaptation header.
+          # It defines compatibility macros such as TEMPLATE_SPECIALIZATION.
+          GCCE_HEADER="$(find "$EPOCROOT/epoc32/include" -type f -iname 'gcce.h' -print -quit)"
+          if [ -z "$GCCE_HEADER" ]; then
+            echo "GCCE.h was not found in the S60 FP2 SDK include tree."
+            find "$EPOCROOT/epoc32/include" -maxdepth 3 -type f | grep -i '/gcce/' || true
+            exit 1
+          fi
+          echo "Using SDK compiler adaptation header: $GCCE_HEADER"
           cat > "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" <<'EOF'
           #include <e32base.h>
           class TGcc4SymbianProbe : public CBase
