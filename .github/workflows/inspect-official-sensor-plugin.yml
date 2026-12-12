@@ -1,0 +1,45 @@
+name: Inspect official S60 3rd Edition Sensor SDK plugin
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/inspect-official-sensor-plugin.yml
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download archived Forum Nokia sensor plugin
+        run: |
+          set -euo pipefail
+          mkdir -p input extracted report
+          sudo apt-get update
+          sudo apt-get install -y megatools p7zip-full
+          megadl --path input/Sensor_plugin_S60_3rd_ed_official.exe 'https://mega.nz/#!jlMw1YZZ!3FouubYAZA0C_9-ir83c9Ui9K8_3D6dXDkp1WwVDmz4'
+          test -s input/Sensor_plugin_S60_3rd_ed_official.exe
+          sha256sum input/Sensor_plugin_S60_3rd_ed_official.exe | tee report/SHA256.txt
+          file input/Sensor_plugin_S60_3rd_ed_official.exe | tee report/FILE_TYPE.txt
+          stat -c '%s bytes' input/Sensor_plugin_S60_3rd_ed_official.exe | tee report/FILE_SIZE.txt
+      - name: Inspect and extract installer payload
+        run: |
+          set -euo pipefail
+          installer=input/Sensor_plugin_S60_3rd_ed_official.exe
+          (7z l -slt "$installer" || true) | tee report/7ZIP_LIST.txt
+          (7z x "$installer" -oextracted/installer -y || true) | tee report/7ZIP_EXTRACT.txt
+          find extracted -type f -printf '%s\t%p\n' | sort | tee report/FILE_INVENTORY.tsv
+          find extracted -type f \( -iname '*.h' -o -iname '*.hrh' -o -iname '*.lib' -o -iname '*.dso' -o -iname '*.dll' -o -iname '*.mmp' -o -iname '*.pkg' -o -iname '*.sis' -o -iname '*.sisx' -o -iname '*sensor*' -o -iname '*accel*' \) -print | tee report/SENSOR_RELEVANT_FILES.txt
+          while IFS= read -r f; do
+            strings -a "$f" 2>/dev/null | grep -Ei 'RRSensorApi|CRRSensorApi|MRRSensorDataListener|TRRSensorInfo|FindSensorsL|AddDataListener|Sensor API|accelerometer' | sed "s#^#$f: #" || true
+          done < <(find extracted -type f) | tee report/API_STRING_HITS.txt
+      - name: Publish inspection report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip -qr N95_official_sensor_sdk_plugin_inspection.zip input extracted report
+          gh release upload sdks60v31 N95_official_sensor_sdk_plugin_inspection.zip --repo blueeyesx/N-PSX --clobber
