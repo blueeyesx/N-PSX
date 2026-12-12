@@ -221,10 +221,25 @@ jobs:
           set -euo pipefail
           installer="$(find input -type f -iname 'Sensor_plugin_S60_3rd_ed.exe' -print -quit)"
           test -n "$installer"
-          unshield -D 2>&1 | tee report/UNSHIELD_VERSION.txt || true
-          unshield l "$installer" 2>&1 | tee report/UNSHIELD_LIST.txt
+          unshield -V 2>&1 | tee report/UNSHIELD_VERSION.txt || true
+          # The InstallShield cabinet is embedded in the PE overlay. Carve it
+          # using the CAB signature and its little-endian cabinet length.
+          python3 - "$installer" extracted/sensor-plugin.cab <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], 'rb').read()
+          sig = b'MSCF'
+          off = data.find(sig)
+          if off < 0 or off + 12 > len(data):
+              raise SystemExit("No embedded Microsoft CAB signature found")
+          cab_len = struct.unpack_from('<I', data, off + 8)[0]
+          if cab_len < 36 or off + cab_len > len(data):
+              raise SystemExit(f"Invalid embedded CAB length: offset={off}, size={cab_len}")
+          open(sys.argv[2], 'wb').write(data[off:off+cab_len])
+          print(f"Carved CAB: offset={off}, size={cab_len}")
+          PY
+          unshield -D 2 l extracted/sensor-plugin.cab 2>&1 | tee report/UNSHIELD_LIST.txt
           mkdir -p extracted/sensor-plugin
-          unshield x -d extracted/sensor-plugin "$installer" 2>&1 | tee report/UNSHIELD_EXTRACT.txt
+          unshield -D 2 x -d extracted/sensor-plugin extracted/sensor-plugin.cab 2>&1 | tee report/UNSHIELD_EXTRACT.txt
           find extracted -type f -printf '%s\t%p\n' | tee report/INSTALLSHIELD_EXTRACTED_INVENTORY.tsv
           find extracted -type f \( -iname '*.h' -o -iname '*.hrh' -o -iname '*.lib' -o -iname '*.dso' -o -iname '*sensor*' -o -iname '*accel*' \) -print | tee report/INSTALLSHIELD_SENSOR_FILES.txt
           if [ ! -s report/INSTALLSHIELD_EXTRACTED_INVENTORY.tsv ]; then
