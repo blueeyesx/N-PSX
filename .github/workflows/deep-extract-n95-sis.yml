@@ -27,6 +27,7 @@ jobs:
           $base = "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31"
           Invoke-WebRequest -Uri "$base/N95_RD_Accelerometer_Plugin-295098.sis" -OutFile input\N95_RD_Accelerometer_Plugin-295098.sis
           Invoke-WebRequest -Uri "$base/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis" -OutFile input\RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis
+          Invoke-WebRequest -Uri "$base/Sensor_plugin_S60_3rd_ed.zip" -OutFile input\Sensor_plugin_S60_3rd_ed.zip
           Get-FileHash input\*.sis -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\SHA256.txt
           Get-FileHash tools\SISX.dll,tools\Utility.dll,tools\zlib.net.dll -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\extractor-hashes.txt
 
@@ -96,6 +97,38 @@ jobs:
             ""
             "This report inventories extracted installation payloads. Presence of a runtime DLL does not prove that an SDK import library/header is included."
           ) | Set-Content report\README.txt
+
+      - name: Recursively inspect the user-supplied Sensor SDK plugin archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $root = Join-Path (Get-Location).Path "sdk-plugin"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Expand-Archive -LiteralPath input\Sensor_plugin_S60_3rd_ed.zip -DestinationPath $root -Force
+          $inventory = @()
+          $queue = [System.Collections.Generic.Queue[string]]::new()
+          $queue.Enqueue($root)
+          while ($queue.Count -gt 0) {
+            $dir = $queue.Dequeue()
+            foreach ($file in (Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)) {
+              $rel = $file.FullName.Substring($root.Length).TrimStart([char]92)
+              $inventory += "$($file.Length)" + [char]9 + $rel
+              if ($file.Extension -match "^\.(zip|jar)$") {
+                $nested = Join-Path $file.DirectoryName ($file.BaseName + "_nested")
+                try { [System.IO.Compression.ZipFile]::ExtractToDirectory($file.FullName, $nested); $queue.Enqueue($nested) }
+                catch { "Nested archive extraction skipped: $rel :: $($_.Exception.Message)" | Add-Content report\SDK_PLUGIN_NESTED_ERRORS.txt }
+              }
+            }
+            foreach ($sub in (Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) { $queue.Enqueue($sub.FullName) }
+          }
+          $inventory | Set-Content report\SDK_PLUGIN_ARCHIVE_INVENTORY.tsv
+          $sdkHits = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -match "^\.(h|hrh|lib|dso|dll|mmp|pkg|txt|pdf|zip|sis)$" -or $_.Name -match "sensor|accel|rrsensor" }
+          $sdkHits | Select-Object FullName,Length,Extension | Format-Table -AutoSize | Out-String -Width 300 | Set-Content report\SDK_PLUGIN_RELEVANT_FILES.txt
+          Write-Host "=== Sensor SDK plugin archive inventory ==="
+          Get-Content report\SDK_PLUGIN_ARCHIVE_INVENTORY.tsv | Write-Host
+          Write-Host "=== Sensor SDK relevant files ==="
+          Get-Content report\SDK_PLUGIN_RELEVANT_FILES.txt | Write-Host
 
       - name: Publish extracted payload and report to GitHub Release
         env:
