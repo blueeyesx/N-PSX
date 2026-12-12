@@ -106,6 +106,20 @@ jobs:
           $root = Join-Path (Get-Location).Path "sdk-plugin"
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           Expand-Archive -LiteralPath input\Sensor_plugin_S60_3rd_ed.zip -DestinationPath $root -Force
+          $installer = Join-Path $root "Sensor_plugin_S60_3rd_ed.exe"
+          $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) {
+            $candidate = "C:\Program Files\7-Zip\7z.exe"
+            if (Test-Path $candidate) { $sevenZip = $candidate }
+          }
+          if ($sevenZip -and (Test-Path $installer)) {
+            $out = Join-Path $root "installer_extracted"
+            New-Item -ItemType Directory -Force -Path $out | Out-Null
+            & $sevenZip x $installer "-o$out" -y | Out-String | Set-Content report\INSTALLER_EXTRACTION.txt
+            "7-Zip exit code: $LASTEXITCODE" | Add-Content report\INSTALLER_EXTRACTION.txt
+          } else {
+            "7-Zip executable not found; installer extraction unavailable on runner." | Set-Content report\INSTALLER_EXTRACTION.txt
+          }
           $inventory = @()
           $queue = [System.Collections.Generic.Queue[string]]::new()
           $queue.Enqueue($root)
