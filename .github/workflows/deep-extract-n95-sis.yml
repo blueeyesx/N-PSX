@@ -28,6 +28,7 @@ jobs:
           Invoke-WebRequest -Uri "$base/N95_RD_Accelerometer_Plugin-295098.sis" -OutFile input\N95_RD_Accelerometer_Plugin-295098.sis
           Invoke-WebRequest -Uri "$base/RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis" -OutFile input\RD_Acceleration_DLL_N95_Plugin-148327-mobiles24.sis
           Invoke-WebRequest -Uri "$base/Sensor_plugin_S60_3rd_ed.zip" -OutFile input\Sensor_plugin_S60_3rd_ed.zip
+          Invoke-WebRequest -Uri "$base/S60v3.FP1.plugin.zip" -OutFile input\S60v3.FP1.plugin.zip
           Get-FileHash input\*.sis -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\SHA256.txt
           Get-FileHash tools\SISX.dll,tools\Utility.dll,tools\zlib.net.dll -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content report\extractor-hashes.txt
 
@@ -106,6 +107,18 @@ jobs:
           $root = Join-Path (Get-Location).Path "sdk-plugin"
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           Expand-Archive -LiteralPath input\Sensor_plugin_S60_3rd_ed.zip -DestinationPath $root -Force
+          $fp1Root = Join-Path (Get-Location).Path "fp1-plugin-pack"
+          New-Item -ItemType Directory -Force -Path $fp1Root | Out-Null
+          Expand-Archive -LiteralPath input\S60v3.FP1.plugin.zip -DestinationPath $fp1Root -Force
+          Get-ChildItem $fp1Root -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($fp1Root.Length).TrimStart([char]92)
+            "$($_.Length)" + [char]9 + $rel
+          } | Set-Content report\FP1_PLUGIN_PACK_INVENTORY.tsv
+          Get-ChildItem $fp1Root -Recurse -File | Where-Object { $_.Extension -match "^\\.(h|hrh|lib|dso|dll|mmp|pkg|txt|pdf|zip|sis)$" -or $_.Name -match "sensor|accel|rrsensor" } | Select-Object FullName,Length,Extension | Format-Table -AutoSize | Out-String -Width 300 | Set-Content report\FP1_PLUGIN_RELEVANT_FILES.txt
+          Write-Host "=== S60v3 FP1 plugin pack inventory ==="
+          Get-Content report\FP1_PLUGIN_PACK_INVENTORY.tsv | Write-Host
+          Write-Host "=== S60v3 FP1 sensor-related files ==="
+          Get-Content report\FP1_PLUGIN_RELEVANT_FILES.txt | Write-Host
           $installer = Join-Path $root "Sensor_plugin_S60_3rd_ed.exe"
           $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
           if (-not $sevenZip) {
