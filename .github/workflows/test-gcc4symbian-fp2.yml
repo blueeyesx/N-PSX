@@ -1,0 +1,109 @@
+name: GCC4Symbian ARMv5T compatibility probe (S60 FP2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/test-gcc4symbian-fp2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gcc4symbian-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout N-PSX
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git perl flex bison texinfo wget curl unzip unshield \
+            libc6:i386 zlib1g:i386 libstdc++6:i386 libgcc-s1:i386 \
+            ca-certificates python3
+
+      - name: Install S60 3rd FP2 SDK (GnuPoc)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-sdk"
+          cd "$RUNNER_TEMP/symbian-sdk"
+          WITH_FP1=0 sh setup.sh
+          source ./env.sh
+          test -f "$EPOCROOT/epoc32/include/e32base.h"
+          echo "S60 FP2 SDK ready at $EPOCROOT"
+
+      - name: Build GCC4Symbian toolchain from its upstream script
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/fedor4ever/GCC4Symbian.git "$RUNNER_TEMP/GCC4Symbian"
+          cd "$RUNNER_TEMP/GCC4Symbian"
+          # The upstream script defaults to six parallel jobs; use two on the
+          # standard GitHub-hosted runner to avoid exhausting its memory.
+          sed -i 's/^MAKEJOBS=-j6$/MAKEJOBS=-j2/' build-toolchain.sh
+          bash ./build-toolchain.sh
+          PREFIX="$HOME/gcc-builds/gcc-12.1.0"
+          COMPILER="$PREFIX/bin/arm-none-symbianelf-g++"
+          test -x "$COMPILER"
+          "$COMPILER" --version
+          echo "GCC4_PREFIX=$PREFIX" >> "$GITHUB_ENV"
+          echo "GCC4_COMPILER=$COMPILER" >> "$GITHUB_ENV"
+
+      - name: Compile N-PSX portable CPU core with GCC4Symbian ARMv5T
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/gcc4symbian
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -O2 -Iinc -Isrc -c src/R3000.cpp \
+            -o output/gcc4symbian/R3000.o
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -O2 -Iinc -Isrc -c src/R3000Blocks.cpp \
+            -o output/gcc4symbian/R3000Blocks.o
+          file output/gcc4symbian/*.o
+          ls -lh output/gcc4symbian/
+
+      - name: Compile S60 FP2 SDK header probe with GCC4Symbian
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-sdk"
+          source ./env.sh
+          cat > "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" <<'EOF'
+          #include <e32base.h>
+          #include <e32std.h>
+          #include <e32cmn.h>
+          static_assert(sizeof(TInt) == 4, "Unexpected Symbian TInt size");
+          TInt Gcc4SymbianSdkProbe()
+              {
+              TBuf<16> label;
+              label.Copy(_L("N-PSX"));
+              return label.Length();
+              }
+          EOF
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -I"$EPOCROOT/epoc32/include" \
+            -I"$EPOCROOT/epoc32/include/libc" \
+            -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \
+            -c "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" \
+            -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
+          file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
+
+      - name: Upload compile-only test objects
+        uses: actions/upload-artifact@v4
+        with:
+          name: n-psx-gcc4symbian-armv5t-probe
+          path: output/gcc4symbian/
+          if-no-files-found: error
