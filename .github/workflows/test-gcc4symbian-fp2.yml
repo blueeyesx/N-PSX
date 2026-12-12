@@ -100,6 +100,31 @@ jobs:
             -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
           file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
 
+      - name: Compile higher-level S60 FP2 C++ headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-sdk"
+          source ./env.sh
+          cat > "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" <<'EOF'
+          #include <e32base.h>
+          class TGcc4SymbianProbe : public CBase
+              {
+          public:
+              TInt Value() const { return 42; }
+              };
+          EOF
+          "$GCC4_COMPILER" \\
+            -march=armv5t -mthumb-interwork -msoft-float \\
+            -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \\
+            -fno-exceptions -fno-rtti -fno-short-enums \\
+            -I"$EPOCROOT/epoc32/include" \\
+            -I"$EPOCROOT/epoc32/include/libc" \\
+            -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \\
+            -c "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" \\
+            -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
+          file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
+
       - name: Upload compile-only test objects
         uses: actions/upload-artifact@v4
         with:
