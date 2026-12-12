@@ -114,14 +114,14 @@ jobs:
               TInt Value() const { return 42; }
               };
           EOF
-          "$GCC4_COMPILER" \\
-            -march=armv5t -mthumb-interwork -msoft-float \\
-            -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \\
-            -fno-exceptions -fno-rtti -fno-short-enums \\
-            -I"$EPOCROOT/epoc32/include" \\
-            -I"$EPOCROOT/epoc32/include/libc" \\
-            -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \\
-            -c "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" \\
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -I"$EPOCROOT/epoc32/include" \
+            -I"$EPOCROOT/epoc32/include/libc" \
+            -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \
+            -c "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" \
             -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
           file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
 
