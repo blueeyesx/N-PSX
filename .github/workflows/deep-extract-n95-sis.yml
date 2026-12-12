@@ -117,6 +117,26 @@ jobs:
             New-Item -ItemType Directory -Force -Path $out | Out-Null
             & $sevenZip x $installer "-o$out" -y | Out-String | Set-Content report\INSTALLER_EXTRACTION.txt
             "7-Zip exit code: $LASTEXITCODE" | Add-Content report\INSTALLER_EXTRACTION.txt
+            & $sevenZip l -slt $installer 2>&1 | Out-String -Width 300 | Set-Content report\INSTALLER_ARCHIVE_LIST.txt
+            # Search the PE overlay for embedded CAB/ZIP signatures and attempt extraction
+            $raw = [IO.File]::ReadAllBytes($installer)
+            $sigCab = [byte[]](0x4D,0x53,0x43,0x46)
+            $sigZip = [byte[]](0x50,0x4B,0x03,0x04)
+            $hits = @()
+            for ($i=0; $i -le $raw.Length-4; $i++) {
+              if (($raw[$i] -eq 0x4D -and $raw[$i+1] -eq 0x53 -and $raw[$i+2] -eq 0x43 -and $raw[$i+3] -eq 0x46) -or
+                  ($raw[$i] -eq 0x50 -and $raw[$i+1] -eq 0x4B -and $raw[$i+2] -eq 0x03 -and $raw[$i+3] -eq 0x04)) {
+                $hits += [pscustomobject]@{ Offset=$i; Signature=([BitConverter]::ToString($raw[$i..($i+3)])) }
+              }
+            }
+            $hits | Format-Table -AutoSize | Out-String | Set-Content report\EMBEDDED_ARCHIVE_SIGNATURES.txt
+            foreach ($hit in $hits) {
+              $seg = Join-Path $root ("embedded_{0}.bin" -f $hit.Offset)
+              [IO.File]::WriteAllBytes($seg, $raw[$hit.Offset..($raw.Length-1)])
+              $dest = Join-Path $root ("embedded_{0}_extracted" -f $hit.Offset)
+              New-Item -ItemType Directory -Force -Path $dest | Out-Null
+              & $sevenZip x $seg "-o$dest" -y 2>&1 | Out-String | Set-Content (Join-Path $root ("embedded_{0}_extract.log" -f $hit.Offset))
+            }
           } else {
             "7-Zip executable not found; installer extraction unavailable on runner." | Set-Content report\INSTALLER_EXTRACTION.txt
           }
