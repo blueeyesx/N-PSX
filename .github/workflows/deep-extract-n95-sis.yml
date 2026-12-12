@@ -137,6 +137,21 @@ jobs:
             foreach ($sub in (Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) { $queue.Enqueue($sub.FullName) }
           }
           $inventory | Set-Content report\SDK_PLUGIN_ARCHIVE_INVENTORY.tsv
+          if (Test-Path $installer) {
+            $bytes = [IO.File]::ReadAllBytes($installer)
+            $head = ($bytes[0..([Math]::Min(31,$bytes.Length-1))] | ForEach-Object { $_.ToString('X2') }) -join ' '
+            "Installer size: $($bytes.Length)" | Set-Content report\INSTALLER_BINARY_INFO.txt
+            "First 32 bytes: $head" | Add-Content report\INSTALLER_BINARY_INFO.txt
+            $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+            [regex]::Matches($ascii, '[ -~]{5,}') | ForEach-Object { $_.Value } |
+              Select-Object -First 150 | Set-Content report\INSTALLER_ASCII_STRINGS.txt
+            Write-Host "=== Installer extraction report ==="
+            if (Test-Path report\INSTALLER_EXTRACTION.txt) { Get-Content report\INSTALLER_EXTRACTION.txt | Write-Host }
+            Write-Host "=== Installer binary info ==="
+            Get-Content report\INSTALLER_BINARY_INFO.txt | Write-Host
+            Write-Host "=== Installer extracted file inventory ==="
+            Get-ChildItem $root -Recurse -File | Select-Object Length,FullName | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+          }
           $sdkHits = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -match "^\.(h|hrh|lib|dso|dll|mmp|pkg|txt|pdf|zip|sis)$" -or $_.Name -match "sensor|accel|rrsensor" }
           $sdkHits | Select-Object FullName,Length,Extension | Format-Table -AutoSize | Out-String -Width 300 | Set-Content report\SDK_PLUGIN_RELEVANT_FILES.txt
           Write-Host "=== Sensor SDK plugin archive inventory ==="
@@ -150,5 +165,5 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Compress-Archive -Path extracted, report -DestinationPath N95_accelerometer_SIS_deep_extraction.zip -Force
+          Compress-Archive -Path extracted, sdk-plugin, report -DestinationPath N95_accelerometer_SIS_deep_extraction.zip -Force
           gh release upload sdks60v31 N95_accelerometer_SIS_deep_extraction.zip --repo blueeyesx/N-PSX --clobber
