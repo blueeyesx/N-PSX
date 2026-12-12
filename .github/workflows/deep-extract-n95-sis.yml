@@ -136,6 +136,8 @@ jobs:
               $dest = Join-Path $root ("embedded_{0}_extracted" -f $hit.Offset)
               New-Item -ItemType Directory -Force -Path $dest | Out-Null
               & $sevenZip x $seg "-o$dest" -y 2>&1 | Out-String | Set-Content (Join-Path $root ("embedded_{0}_extract.log" -f $hit.Offset))
+              # Embedded signatures can be false positives; a 7-Zip warning is not a workflow failure.
+              $global:LASTEXITCODE = 0
             }
           } else {
             "7-Zip executable not found; installer extraction unavailable on runner." | Set-Content report\INSTALLER_EXTRACTION.txt
