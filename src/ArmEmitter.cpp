@@ -33,8 +33,20 @@ bool CArmEmitter::EmitMovImm(unsigned aRd, TArmWord aValue, unsigned aCond)
             return Put((aCond<<28) | 0x03A00000u | (aRd<<12) | imm);
             }
         }
-    iGood = false;
-    return false;
+
+    // Any 32-bit value can be assembled from four rotated byte immediates.
+    // Start with MOV rd,#0, then ORR each non-zero byte into its lane.
+    if (!Put((aCond<<28) | 0x03A00000u | (aRd<<12))) return false;
+    for (unsigned lane=0; lane<4; ++lane)
+        {
+        const unsigned shift = lane * 8;
+        const TArmWord byte = (aValue >> shift) & 0xFFu;
+        if (byte == 0) continue;
+        const unsigned rot = ((32 - shift) & 31) / 2;
+        const TArmWord imm = (rot << 8) | byte;
+        if (!Put((aCond<<28) | 0x03800000u | (aRd<<16) | (aRd<<12) | imm)) return false;
+        }
+    return true;
     }
 
 bool CArmEmitter::EmitMovReg(unsigned aRd, unsigned aRm, unsigned aCond)
