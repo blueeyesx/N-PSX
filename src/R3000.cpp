@@ -22,6 +22,7 @@ void CR3000::Reset()
     s.cop0[12] = 0x10900000;      // SR: BEV, TS, CU0 aktif seperti saat reset
     s.cop0[15] = 0x00000002;      // PRID R3000A
     iLr = 0; iLv = 0;
+    iIrqCheck = true;                                  // reset wajib memeriksa interrupt sebelum jalur blok cepat
     FlushBlocks();
     }
 
