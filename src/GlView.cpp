@@ -101,8 +101,8 @@ void CGlView::ConstructL(const TRect& aRect)
     SetWallpaper(iUi.Cfg().iWallpaper);
     TLog::Write(_L8("VIEW: wallpaper selesai"));
     TLog::Write(_L8("VIEW: sebelum timer"));
-    iTimer = CPeriodic::NewL(CActive::EPriorityLow);
-    iTimer->Start(0, KFrameUs, TCallBack(Tick, this));
+    iTimer = CIdle::NewL(CActive::EPriorityIdle);
+    iTimer->Start(TCallBack(Tick, this));
     TLog::Write(_L8("VIEW: timer berjalan"));
     }
 
