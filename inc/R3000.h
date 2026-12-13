@@ -66,7 +66,7 @@ public:   // tipe blok dibuka agar Decode() di R3000Blocks.cpp bisa memakainya
     static const r_u32 KRamMask = 0x1FFFFF;
     struct TOp { r_u8 id, rs, rt, rd; r_u32 imm; };                     // satu instruksi terdekode
     struct TBlock { r_u32 pc; r_u16 len; r_u16 page; TBlock* nextInPage; r_u8 hasBranch; r_u8 idleOk; r_u8 pad[2]; };   // diikuti len buah TOp. idleOk: blok murni (tanpa store/COP) yang lompat ke dirinya sendiri (kandidat loop tunggu)
-    enum { KMaxOps = 64, KTable = 8192, KPages = 512, KArenaBytes = 256 * 1024 };
+    enum { KMaxOps = 64, KTable = 32768, KPages = 512, KArenaBytes = 1024 * 1024 };
 protected:
     r_u32 RunInterp(r_u32 aCount);
     r_u32 RunBlocks(r_u32 aCount);

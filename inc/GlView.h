@@ -52,7 +52,7 @@ private:
     CPsxAppUi& iUi;
     EGLDisplay iDisp; EGLSurface iSurf; EGLContext iCtx;
     GLuint iTexWall, iTexGame;
-    CPeriodic* iTimer;
+    CIdle* iTimer;
     TOrientMode iEff;
     TScreen iScreen;
     TBool iBusy, iPresented;               // cegah masuk ulang saat decode gambar (scheduler bersarang)
