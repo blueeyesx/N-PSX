@@ -80,6 +80,7 @@ bool CArmEmitter::PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord)
 
 bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost)
     {
+    if ((aMips >> 26) != 0) return false;
     const unsigned funct = aMips & 63;
     const unsigned sh = (aMips >> 6) & 31;
     // r13-r15 are reserved for stack, link and program counter by the generated-code ABI.
@@ -95,7 +96,7 @@ bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost
         case 0x25: return EmitData(12, aRdHost, aRsHost, aRtHost); // OR
         case 0x26: return EmitData(1, aRdHost, aRsHost, aRtHost); // XOR
         case 0x27: // NOR rd,rs,rt = MVN rd,(rs OR rt)
-            if (!Put(0xE1A00000u | (aRdHost << 12) | (aRsHost << 16) | aRtHost)) return false;
+            if (!EmitData(12, aRdHost, aRsHost, aRtHost)) return false;
             return Put(0xE1E00000u | (aRdHost << 12) | aRdHost);
         case 0x00: // SLL rd,rt,sh
         case 0x02: // SRL
