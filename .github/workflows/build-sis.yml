@@ -215,8 +215,14 @@ jobs:
           cp -v NPSX.sis "$OUT/"
 
           # 5) Tanda tangan sendiri (self-signed)
-          makekeys -cert -password symbian -len 2048 \
-            -dname "CN=NPSX OU=Dev O=Dev C=ID" npsx.key npsx.cer
+          # Format -dname berbeda antar versi makekeys; coba beberapa sampai berhasil.
+          for DN in "CN=NPSX,OU=Dev,O=Dev,C=ID" "CN=NPSX" "CN=NPSX OU=Dev O=Dev C=ID"; do
+            rm -f npsx.key npsx.cer
+            echo "makekeys dname: $DN"
+            makekeys -cert -password symbian -len 2048 -dname "$DN" npsx.key npsx.cer || true
+            [ -s npsx.cer ] && [ -s npsx.key ] && break
+          done
+          test -s npsx.cer && test -s npsx.key || { echo "::error::makekeys gagal membuat sertifikat."; exit 1; }
           signsis NPSX.sis NPSX.sisx npsx.cer npsx.key symbian
           test -s NPSX.sisx
           cp -v NPSX.sisx "$OUT/"
