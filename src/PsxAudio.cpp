@@ -1,4 +1,14 @@
 #include "PsxAudio.h"
+#include "Psx.h"
+
+static void LogAudioHeap(const TDesC8& aStage)
+    {
+    TInt largest = 0;
+    TInt freeBytes = User::Available(largest);
+    TBuf8<128> msg;
+    msg.Format(_L8("AUDIO HEAP: %S free=%d largest=%d"), &aStage, freeBytes, largest);
+    TLog::Write(msg);
+    }
 
 static const TInt KFrames = 1024;
 
@@ -7,16 +17,24 @@ CPsxAudio* CPsxAudio::NewL(CSpu& aSpu)
 
 void CPsxAudio::ConstructL()
     {
+    LogAudioHeap(_L8("sebelum NewL stream"));
     iStream = CMdaAudioOutputStream::NewL(*this);
+    LogAudioHeap(_L8("sesudah NewL stream"));
     iSettings.iChannels   = TMdaAudioDataSettings::EChannelsStereo;
     iSettings.iSampleRate = TMdaAudioDataSettings::ESampleRate44100Hz;
+    LogAudioHeap(_L8("sebelum Open"));
     iStream->Open(&iSettings);                          // hasilnya lewat MaoscOpenComplete
+    LogAudioHeap(_L8("sesudah Open dipanggil"));
     }
 
 CPsxAudio::~CPsxAudio() { if (iStream) { iStream->Stop(); delete iStream; } }
 
 void CPsxAudio::MaoscOpenComplete(TInt aError)
     {
+    TBuf8<96> status;
+    status.Format(_L8("AUDIO: OpenComplete err=%d"), aError);
+    TLog::Write(status);
+    LogAudioHeap(_L8("OpenComplete"));
     if (aError != KErrNone) return;                     // perangkat mungkin tidak mendukung 44,1 kHz stereo: coba 22 kHz (TODO)
     iOpen = ETrue;
     iStream->SetVolume(iStream->MaxVolume() / 2);
