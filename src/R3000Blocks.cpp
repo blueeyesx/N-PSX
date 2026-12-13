@@ -143,7 +143,8 @@ CR3000::TBlock* CR3000::Lookup(r_u32 pc)
 r_u32 CR3000::RunBlocks(r_u32 count)
     {
     r_u32 done = 0;
-    iIrqCheck = true;
+    // Jangan paksa satu instruksi interpreter di setiap irisan RunTimed.
+    // RaiseIrq/penulisan register interrupt sudah mengaktifkan iIrqCheck saat diperlukan.
     while (done < count)
         {
         if (iIrqCheck || s.inDelay || (s.pc & 3)) { StepInterp(); done++; continue; }  // jalur lambat, semantik persis interpreter
