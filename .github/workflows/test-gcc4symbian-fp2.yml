@@ -79,61 +79,46 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/symbian-sdk"
           source ./env.sh
+          INC="$EPOCROOT/epoc32/include"
+
+          # Pre-include file and product header that the S60 3rd SDK expects.
+          # Linux is case-sensitive, so locate them without assuming the case.
+          GCCE_H="$(find "$INC/gcce" -maxdepth 1 -iname gcce.h | head -n1)"
+          HRH="$(find "$INC/variant" -maxdepth 1 -iname 'symbian_os_v9.*.hrh' | sort | tail -n1)"
+          test -f "$GCCE_H" && test -f "$HRH"
+          echo "gcce.h : $GCCE_H"
+          echo "product: $HRH"
+
           cat > "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" <<'EOF'
-          // Start with the lowest-level Symbian ABI header. The full S60 FP2
-          // C++ headers use compiler-specific extensions and are tested later.
-          #include <e32def.h>
-          typedef char TInt_must_be_32_bit[(sizeof(TInt) == 4) ? 1 : -1];
-          TInt Gcc4SymbianSdkProbe(TInt value)
+          #include <e32base.h>
+          #include <e32std.h>
+          #include <e32cmn.h>
+          typedef char Gcc4SymbianTIntSizeCheck[(sizeof(TInt) == 4) ? 1 : -1];
+          TInt Gcc4SymbianSdkProbe()
               {
-              return value + 1;
+              TBuf<16> label;
+              label.Copy(_L("N-PSX"));
+              return label.Length();
               }
           EOF
+
+          # The S60 3rd headers are pre-C++11 code: build them as C++03 with
+          # 16-bit wchar_t and the same macros the GCCE build rules define.
           "$GCC4_COMPILER" \
+            -std=gnu++03 -fpermissive -w \
             -march=armv5t -mthumb-interwork -msoft-float \
-            -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \
-            -fno-exceptions -fno-rtti -fno-short-enums \
-            -include "$GCCE_HEADER" \
-            -I"$EPOCROOT/epoc32/include" \
-            -I"$EPOCROOT/epoc32/include/libc" \
+            -fno-exceptions -fno-rtti -fno-short-enums -fshort-wchar \
+            -include "$GCCE_H" \
+            -D__SYMBIAN32__ -D__GCCE__ -D__EPOC32__ -D__MARM__ -D__MARM_ARMV5__ \
+            -D__EXE__ -D_UNICODE -D__SUPPORT_CPP_EXCEPTIONS__ \
+            -D__PRODUCT_INCLUDE__="\"$HRH\"" \
+            -I"$INC" \
+            -I"$INC/variant" \
+            -I"$INC/stdapis" \
             -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \
             -c "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" \
             -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
           file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
-
-      - name: Compile higher-level S60 FP2 C++ headers
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/symbian-sdk"
-          source ./env.sh
-          # Symbian GCCE builds pre-include the SDK's compiler adaptation header.
-          # It defines compatibility macros such as TEMPLATE_SPECIALIZATION.
-          GCCE_HEADER="$(find "$EPOCROOT/epoc32/include" -type f -iname 'gcce.h' -print -quit)"
-          if [ -z "$GCCE_HEADER" ]; then
-            echo "GCCE.h was not found in the S60 FP2 SDK include tree."
-            find "$EPOCROOT/epoc32/include" -maxdepth 3 -type f | grep -i '/gcce/' || true
-            exit 1
-          fi
-          echo "Using SDK compiler adaptation header: $GCCE_HEADER"
-          cat > "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" <<'EOF'
-          #include <e32base.h>
-          class TGcc4SymbianProbe : public CBase
-              {
-          public:
-              TInt Value() const { return 42; }
-              };
-          EOF
-          "$GCC4_COMPILER" \
-            -march=armv5t -mthumb-interwork -msoft-float \
-            -std=gnu++98 -fpermissive -D__GCCE__ -D__GCC32__ -D__SYMBIAN32__ \
-            -fno-exceptions -fno-rtti -fno-short-enums \
-            -I"$EPOCROOT/epoc32/include" \
-            -I"$EPOCROOT/epoc32/include/libc" \
-            -isystem "$GCC4_PREFIX/arm-none-symbianelf/sys-include" \
-            -c "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" \
-            -o "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
-          file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
 
       - name: Upload compile-only test objects
         uses: actions/upload-artifact@v4
