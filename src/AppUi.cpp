@@ -67,5 +67,6 @@ void CPsxAppUi::HandleCommandL(TInt aCmd)
 void CPsxAppUi::HandleForegroundEventL(TBool aForeground)
     {
     if (!aForeground && iView) iView->ReleaseKeys();
+    if (aForeground && iView) iView->ForcePresent();             // kembali ke depan: permukaan EGL mungkin kosong, gambar ulang game
     CAknAppUi::HandleForegroundEventL(aForeground);
     }

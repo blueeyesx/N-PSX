@@ -84,13 +84,13 @@ void CR3000::FlushBlocks()
     {
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
-    iArenaUsed = 0; iSmc = true; iDbgFlush++;
+    iArenaUsed = 0; iSmc = true; iDbgFlush++; IdleReset();
     }
 
 void CR3000::InvalidatePage(r_u32 pg)
     {
     for (TBlock* b = iPageHead[pg]; b; b = b->nextInPage) { r_u32 i = HashPc(b->pc); if (iTable[i] == b) iTable[i] = 0; }
-    iPageHead[pg] = 0; iDbgInval++;
+    iPageHead[pg] = 0; iDbgInval++; IdleReset();
     if (pg == iCurPage) iSmc = true;                     // blok yang sedang berjalan ikut tertulis: hentikan di batas instruksi
     }
 
@@ -119,6 +119,26 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
             }
         ops[n++] = op; p += 4;
         }
+    // loop tunggu: blok murni (tidak ada store, COP/LWL/LWR/SWL/SWR, dsb.) yang cabang/lompat-nya kembali ke awal blok sendiri
+    bool idle = false;
+    if (hasBr && n >= 2)
+        {
+        bool pure = true;
+        for (int k = 0; k < n; k++) { const r_u8 id = ops[k].id; if (id == OP_FB || id == OP_SB || id == OP_SH || id == OP_SW) { pure = false; break; } }
+        if (pure)
+            {
+            const TOp& br = ops[n - 2]; const r_u32 bpc = pc + (r_u32)(n - 2) * 4;
+            r_u32 tgt = 0; bool known = true;
+            switch (br.id)
+                {
+                case OP_BEQ: case OP_BNE: case OP_BLEZ: case OP_BGTZ: case OP_REGIMM: tgt = bpc + 4 + br.imm; break;
+                case OP_J: tgt = ((bpc + 4) & 0xF0000000u) | br.imm; break;
+                default: known = false; break;
+                }
+            idle = known && tgt == pc;
+            }
+        }
+    b->idleOk = idle ? 1 : 0;
     b->pc = pc; b->len = (r_u16)n; b->hasBranch = hasBr ? 1 : 0; b->page = ram ? (r_u16)((p0 & KRamMask) >> 12) : 0xFFFF; b->nextInPage = 0;
     iArenaUsed += ((r_u32)sizeof(TBlock) + (r_u32)n * (r_u32)sizeof(TOp) + 7u) & ~7u;
     if (ram)
@@ -152,10 +172,36 @@ r_u32 CR3000::RunBlocks(r_u32 count)
         TBlock* b = Lookup(s.pc);
         if (!b || b->len == 0) { StepInterp(); done++; iDbgStepFallback++; continue; }
         if (iBlockExact && done + b->len > count) { StepInterp(); done++; continue; }
-        { r_u32 e = ExecBlock(b); done += e; iDbgBlocks++; iDbgBlockInstr += e; }
+        { r_u32 e = ExecBlock(b); done += e; iDbgBlocks++; iDbgBlockInstr += e;
+          if (b->idleOk && iIdleSkip && !iBlockExact)
+              {
+              if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
+                  { if (IdleCheck(b) && done < count) { iDbgIdleSkips++; iDbgIdleInstr += count - done; done = count; } }   // lewati sisa irisan: keadaan identik
+              else if (iIdleBlk == b) IdleReset();
+              }
+        }
         }
     iInstrTotal += done;
     return done;
+    }
+
+// Dipanggil setiap kali blok kandidat (lompat ke diri sendiri) selesai satu iterasi. Bukti idle = SATU iterasi penuh meninggalkan semua register
+// (r1..r31, HI, LO) persis sama. Memori tidak berubah (tanpa store); perangkat tidak maju di dalam irisan; maka iterasi berikutnya identik.
+bool CR3000::IdleCheck(TBlock* b)
+    {
+    if (iIdleBlk != b) { iIdleBlk = b; iSpinCnt = 0; iSpinState = 0; }
+    const r_u32* r = s.r;
+    if (iSpinState != 0)
+        {
+        bool same = iSpinSnap[32] == s.hi && iSpinSnap[33] == s.lo && iSpinSnap[34] == s.ldReg && (s.ldReg == 0 || iSpinSnap[35] == s.ldVal);   // termasuk load tertunda (load di delay slot)
+        for (int i = 1; same && i < 32; i++) if (iSpinSnap[i] != r[i]) same = false;
+        if (same) { iSpinState = 2; return true; }
+        iSpinState = 0; iSpinCnt = 0; return false;                 // register berubah: bukan idle (mis. loop penunda berhitung)
+        }
+    iSpinCnt++;
+    if (iSpinCnt >= 4 && (iSpinCnt & (iSpinCnt - 1)) == 0)           // snapshot hanya pada iterasi ke-4, 8, 16, ...: murah untuk loop penunda
+        { for (int i = 1; i < 32; i++) iSpinSnap[i] = r[i]; iSpinSnap[0] = 0; iSpinSnap[32] = s.hi; iSpinSnap[33] = s.lo; iSpinSnap[34] = s.ldReg; iSpinSnap[35] = s.ldVal; iSpinState = 1; }
+    return false;
     }
 
 // Salin persis semantik Execute() untuk instruksi yang dikompilasi. lr/lv = load tertunda dari instruksi sebelumnya.

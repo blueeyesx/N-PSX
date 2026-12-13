@@ -11,7 +11,12 @@
 static const TInt KRamBytes  = 2 * 1024 * 1024;
 static const TInt KBiosBytes = 512 * 1024;
 static const TInt KVramBytes = 1024 * 512 * 2;
-static const TInt KInstrPerFrame = 120000;   // anggaran instruksi per frame (PS1 asli ~560.000); naikkan jika perangkat kuat
+static const TInt KStepTargetUs = 30000;     // waktu nyata yang dipakai CPU per langkah (periode langkah 33 ms; sisanya untuk UI/audio/GL)
+static const TInt KStepCapInstr = 1128960;   // batas atas instruksi per langkah = kecepatan penuh PS1 (33.868.800 siklus/s) pada 30 langkah/detik
+static const TInt KChunkInstr   = 4096;      // jarak pemeriksaan jam (~1 ms) dan pemicu VBLANK
+
+// penghitung kerja GPU (Gpu.cpp), hanya untuk log diagnosis
+extern unsigned gDbgPix, gDbgTri, gDbgRect, gDbgXfer;
 
 // Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
 static void LogCoreHeap(const TDesC8& aStage)
@@ -23,23 +28,48 @@ static void LogCoreHeap(const TDesC8& aStage)
     TLog::Write(msg);
     }
 
-// Pembungkus RFile untuk CDisc (citra disc dibaca langsung dari kartu memori, tidak dimuat ke RAM)
+// Pembungkus RFile untuk CDisc (citra disc dibaca langsung dari kartu memori, tidak dimuat ke RAM).
+// Pembacaan beruntun (sektor berikutnya) memakai read-ahead 32 KB: satu panggilan RFile per ~14 sektor, bukan satu per sektor.
 class CSymFileReader : public CBase, public IFileReader
     {
 public:
+    static const TInt KCache = 32768;
     static CSymFileReader* NewL(RFs& aFs, const TDesC& aPath)
         {
         CSymFileReader* s = new (ELeave) CSymFileReader; CleanupStack::PushL(s);
         User::LeaveIfError(s->iFile.Open(aFs, aPath, EFileRead | EFileShareReadersOnly));
         User::LeaveIfError(s->iFile.Size(s->iSize));
+        s->iCache = (TUint8*)User::Alloc(KCache);        // bila gagal: tanpa read-ahead
         CleanupStack::Pop(); return s;
         }
-    ~CSymFileReader() { iFile.Close(); }
+    ~CSymFileReader() { iFile.Close(); User::Free(iCache); }
     bool  Read(r_u32 aOff, r_u8* aBuf, r_u32 aLen)
-        { TPtr8 p(aBuf, 0, (TInt)aLen); if (iFile.Read((TInt)aOff, p) != KErrNone) return false; return (r_u32)p.Length() == aLen; }
+        {
+        if (iCache && aOff >= iCacheOff && aOff + aLen <= iCacheOff + iCacheLen)
+            { Mem::Copy(aBuf, iCache + (aOff - iCacheOff), (TInt)aLen); iLastEnd = aOff + aLen; return true; }
+        const TBool sequential = (aOff == iLastEnd);
+        iLastEnd = aOff + aLen;
+        if (iCache && sequential && aLen <= (r_u32)KCache)
+            {
+            TInt want = KCache; if ((TInt)aOff + want > iSize) want = iSize - (TInt)aOff;
+            if (want >= (TInt)aLen && RawRead(aOff, iCache, want))
+                { iCacheOff = aOff; iCacheLen = (r_u32)want; Mem::Copy(aBuf, iCache, (TInt)aLen); return true; }
+            iCacheLen = 0;
+            }
+        return RawRead(aOff, aBuf, (TInt)aLen);
+        }
     r_u32 Size() { return (r_u32)iSize; }
+    TInt   iReads; TInt64 iReadUs;                       // statistik diagnosis: jumlah panggilan RFile::Read dan waktunya
 private:
+    bool RawRead(r_u32 aOff, TUint8* aBuf, TInt aLen)
+        {
+        TTime a; a.UniversalTime();
+        TPtr8 p(aBuf, 0, aLen); const TInt err = iFile.Read((TInt)aOff, p);
+        TTime b; b.UniversalTime(); iReads++; iReadUs += b.MicroSecondsFrom(a).Int64();
+        return err == KErrNone && p.Length() == aLen;
+        }
     RFile iFile; TInt iSize;
+    TUint8* iCache; r_u32 iCacheOff, iCacheLen, iLastEnd;
     };
 
 CPsxCore* CPsxCore::NewL(RFs& aFs, MPsxVideoSink& aSink)
@@ -227,35 +257,58 @@ void CPsxCore::RunFrame()
     {
     if (iBiosOk)
         {
-        if (iBudget <= 0) iBudget = KInstrPerFrame;
+        // Berbasis waktu nyata: jalankan CPU dalam potongan ~1 ms sampai jatah waktu (KStepTargetUs) habis atau kecepatan penuh PS1 tercapai.
+        // (Dulu: anggaran instruksi adaptif yang bereaksi lambat dan hanya memperhitungkan RunTimed, bukan biaya gambar/unggah GL.)
         TTime t0; t0.UniversalTime();
-        iCpu->RunTimed(iBudget);                      // CPU + waktu CD-ROM
-        iVblankAcc += iBudget;                        // VBLANK mengikuti waktu emulasi (564.480 siklus @60 Hz), bukan waktu nyata
-        while (iVblankAcc >= 564480) { iVblankAcc -= 564480; iCpu->RaiseIrq(0); }
-        // Anggaran adaptif: sesuaikan jumlah instruksi per langkah agar waktu CPU ~27 ms dari 33 ms (sisanya untuk gambar/GL)
-        TTime t1; t1.UniversalTime();
-        TInt us = I64INT(t1.MicroSecondsFrom(t0).Int64());
-        if (us < 1000) us = 1000;
-        TInt target = (TInt)(((TInt64)iBudget * 27000) / us);
-        iBudget += (target - iBudget) / 4;
-        if (iBudget < 40000) iBudget = 40000;
-        if (iBudget > 1128960) iBudget = 1128960;      // 1.128.960 = kecepatan penuh PS1 pada 30 langkah/detik
+        TInt ran = 0, us = 0;
+        for (;;)
+            {
+            const TInt n = (TInt)iCpu->RunTimed(KChunkInstr);   // CPU + waktu CD-ROM/SPU/timer
+            ran += n; iVblankAcc += n;                           // VBLANK mengikuti waktu emulasi (564.480 siklus @60 Hz), bukan waktu nyata
+            while (iVblankAcc >= 564480) { iVblankAcc -= 564480; iCpu->RaiseIrq(0); }
+            if (ran >= KStepCapInstr) break;
+            TTime t1; t1.UniversalTime(); us = I64INT(t1.MicroSecondsFrom(t0).Int64());
+            if (us >= KStepTargetUs) break;
+            }
+        iBudget = ran; iStatInstr += ran; iStatRunUs += us;
         if (++iLogTick >= 150)
             {
             iLogTick = 0;
-            TBuf8<192> m; m.Format(_L8("SPEED: %d instr/langkah, %d ms, ~%d%% inv=%d flush=%d"), iBudget, us / 1000, iBudget * 100 / 1128960, (TInt)iCpu->iDbgInval, (TInt)iCpu->iDbgFlush);
+            CPsxBus* c = iCpu;
+            const TUint blk = c->iDbgBlocks - iStatBlk0, blkInstr = c->iDbgBlockInstr - iStatBlkInstr0, fb = c->iDbgStepFallback - iStatFb0, idle = (TUint)c->iDbgIdleInstr - iStatIdle0;
+            const TInt avg = iStatInstr / 150;
+            TBuf8<200> m;
+            m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
+            TLog::Write(m);
+            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush);
+            TLog::Write(m);
+            const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
+            m.Format(_L8("GPU: segitiga=%u rect=%u piksel~%uk xfer=%u | CD: sektor=%u baca-file=%u (%d ms)"), gDbgTri - iStatTri0, gDbgRect - iStatRect0, (gDbgPix - iStatPix0) / 1000, gDbgXfer - iStatXfer0,
+                     (TUint)c->Cd().iDbgSectors - iStatSec0, reads - iStatReads0, (TInt)((readUs - iStatReadUs0) / 1000));
+            TLog::Write(m);
+            m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
             LogCoreHeap(_L8("game berjalan"));
+            iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
+            iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
+            iStatPix0 = gDbgPix; iStatTri0 = gDbgTri; iStatRect0 = gDbgRect; iStatXfer0 = gDbgXfer;
+            iStatSec0 = (TUint)c->Cd().iDbgSectors; iStatReads0 = reads; iStatReadUs0 = readUs;
             }
         }
     for (TInt i = 0; i < iCheatAddr.Count(); i++)     // cheat gaya GameShark 16-bit, ditulis ulang tiap frame
         { *(TUint16*)(iRam + (iCheatAddr[i] & 0x1FFFFE)) = iCheatVal[i]; iCpu->InvalidateRam(iCheatAddr[i] & 0x1FFFFE, 2); }
     if (iCpu->Card(0).Dirty() || iCpu->Card(1).Dirty()) { if (++iCardTimer >= 20) { iCardTimer = 0; SaveCards(); } } else iCardTimer = 0;   // simpan bila tidak ada tulis baru ~20 langkah
     if (iFrameSkip > 0 && (iFrameCount++ % (iFrameSkip + 1)) != 0) return;     // lewati konversi + unggah tekstur (mahal di ARM11)
+    // Konversi + unggah tekstur GL adalah bagian paling mahal (puluhan ms di N95). Lewati bila tidak ada gambar/transfer yang menyentuh area tampil.
+    const TBool changed = CGpu::TakeDirty();
+    if (!changed && !iForcePresent) return;
+    iForcePresent = EFalse;
+    TTime p0; p0.UniversalTime();
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
-    iGpu->Convert(iFrame, texW);                      // area tampil VRAM -> RGB565
+    iGpu->Convert(iFrame, w);                         // area tampil VRAM -> RGB565 RAPAT (stride = lebar); hanya w x h piksel yang diunggah
     iSink.PresentFrame(iFrame, texW, texH, w, h);
+    TTime p1; p1.UniversalTime(); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
     }
 
 // State lengkap (format v3): "PSXS" + versi (4 byte) + bagian bersekat (StateIO.h):

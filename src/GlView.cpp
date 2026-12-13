@@ -49,7 +49,7 @@ CGlView::CGlView(CPsxAppUi& aUi)
       iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
       iSel(0), iScroll(0.0f), iCore(NULL), iLib(NULL), iText(NULL),
       iSlot(0), iMapSel(0), iMapWait(EFalse), iToastTicks(0),
-      iTexW(512), iTexH(256), iDispW(320), iDispH(240)
+      iTexW(512), iTexH(256), iDispW(320), iDispH(240), iGameTexW(0), iGameTexH(0), iPrevScreen(EScrMenu)
     {}
 
 void CGlView::ConstructL(const TRect& aRect)
@@ -172,6 +172,7 @@ void CGlView::SetOrientation(TOrientMode aEff)
     iEff = aEff;
     TSize s = Size();
     glViewport(0, 0, s.iWidth, s.iHeight);   // TODO: buat ulang EGL surface bila driver mewajibkan
+    ForcePresent();
     }
 
 void CGlView::UploadTexture565(GLuint aTex, const TUint16* aData, TInt aW, TInt aH)
@@ -235,6 +236,7 @@ void CGlView::DrawToast()
     {
     if (iToastTicks <= 0) return;
     iToastTicks--;
+    if (iToastTicks == 0 && iScreen == EScrGame && iCore) iCore->ForcePresent();   // toast selesai: gambar ulang game tanpa teks
     const TSize sz = Size();
     SolidRect(0, sz.iHeight - 20, sz.iWidth, 20, 0, 0, 0, 0.8f);
     iText->Draw(iToast, 4, sz.iHeight - 17, EFalse, 1.0f, 1.0f, 0.6f);
@@ -298,10 +300,13 @@ void CGlView::DrawScene()
         {
         // Jalankan emulasi dulu. Bila langkah ini tidak menghasilkan frame baru (lompat frame), lewati
         // glClear + gambar + eglSwapBuffers sama sekali: layar tetap menampilkan frame terakhir (hemat besar, terutama GL software).
+        if (iPrevScreen != EScrGame) iCore->ForcePresent();           // baru masuk dari menu/pustaka: layar harus digambar ulang
+        iPrevScreen = iScreen;
         iPresented = EFalse;
         iCore->RunFrame();
         if (!iPresented && iToastTicks <= 0) return;
         }
+    else iPrevScreen = iScreen;
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
     const TSize sz = Size();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
@@ -446,7 +451,24 @@ void CGlView::DrawGame()
     }
 
 void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
-    { iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; UploadTexture565(iTexGame, aRgb565, aTexW, aTexH); iPresented = ETrue; }
+    {
+    // glTexImage2D mengalokasikan ulang + memutar (twiddle) seluruh tekstur setiap kali: puluhan ms di N95 (MBX).
+    // Alokasi sekali (atau saat ukuran berubah), selanjutnya glTexSubImage2D hanya untuk area tampil w x h (data rapat).
+    glBindTexture(GL_TEXTURE_2D, iTexGame);
+    if (aTexW != iGameTexW || aTexH != iGameTexH)
+        {
+        const TInt bytes = aTexW * aTexH * 2;
+        TUint16* blank = (TUint16*)User::Alloc(bytes);
+        if (!blank) return;                                               // memori kurang: lewati bingkai ini
+        Mem::FillZ(blank, bytes);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, blank);
+        User::Free(blank);
+        iGameTexW = aTexW; iGameTexH = aTexH;
+        }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);                                // lebar tampil selalu genap -> baris kelipatan 4 byte
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aDispW, aDispH, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
+    }
 
 void CGlView::StartSelectedGame()
     {

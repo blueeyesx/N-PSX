@@ -3,6 +3,30 @@
 static inline int SExt11(r_u32 v) { return (int)((v & 0x7FF) << 21) >> 21; }
 static inline int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+// ---- deteksi perubahan area tampil ----
+// Persegi tampil di VRAM (piksel 16-bit). Setiap gambar/transfer yang beririsan dengannya menyalakan gDirty.
+static bool gDirty = true;
+static int  gDvX0 = 0, gDvY0 = 0, gDvX1 = 1023, gDvY1 = 511;
+// penghitung kerja untuk diagnosis log (murah: satu penjumlahan per segitiga/span)
+unsigned gDbgPix = 0, gDbgTri = 0, gDbgRect = 0, gDbgXfer = 0;
+
+static inline void MarkRect(int x0, int y0, int x1, int y1)
+    { if (!gDirty && x1 >= gDvX0 && x0 <= gDvX1 && y1 >= gDvY0 && y0 <= gDvY1) gDirty = true; }
+static inline void MarkWrapped(int x, int y, int w, int h)         // persegi VRAM yang boleh melewati tepi (wrap)
+    { if (x + w > 1024 || y + h > 512) MarkRect(0, 0, 1023, 511); else MarkRect(x, y, x + w - 1, y + h - 1); }
+
+bool CGpu::TakeDirty() { const bool d = gDirty; gDirty = false; return d; }
+void CGpu::MarkDirty() { gDirty = true; }
+
+void CGpu::UpdateDisplayRect()
+    {
+    int w, h; DisplaySize(w, h);
+    if (iDispMode & 0x10) w = w * 3 / 2;                                // mode 24-bit: 1 piksel = 1,5 kata 16-bit
+    gDvX0 = iDispX; gDvY0 = iDispY; gDvX1 = iDispX + w - 1; gDvY1 = iDispY + h - 1;
+    if (gDvX1 > 1023 || gDvY1 > 511) { gDvX0 = 0; gDvY0 = 0; gDvX1 = 1023; gDvY1 = 511; }   // melewati tepi VRAM: anggap seluruh VRAM
+    gDirty = true;
+    }
+
 CGpu::CGpu(r_u16* aVram) : iVram(aVram) { Reset(); }
 
 void CGpu::Reset()
@@ -13,6 +37,7 @@ void CGpu::Reset()
     iAreaX1 = iAreaY1 = 0; iAreaX2 = 1023; iAreaY2 = 511; iOffX = iOffY = 0;
     iSetMask = iCheckMask = false;
     iDispX = iDispY = 0; iDispMode = 0; iDispOff = true; iDmaDir = 0; iIrq = false; iOdd = 0;
+    UpdateDisplayRect();
     }
 
 // ---------------- status & display ----------------
@@ -56,11 +81,23 @@ void CGpu::Convert(r_u16* out, int stride) const
     int w, h; DisplaySize(w, h);
     if (iDispOff) { for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[y * stride + x] = 0; return; }
     const bool bpp24 = (iDispMode & 0x10) != 0;
+    // jalur cepat: 2 piksel per kata 32-bit (butuh x awal genap, lebar genap, tidak melewati tepi VRAM, keluaran sejajar 4 byte)
+    const bool pairs = !bpp24 && ((iDispX & 1) == 0) && ((w & 1) == 0) && (iDispX + w <= 1024) && ((stride & 1) == 0) && ((((unsigned long)out) & 3) == 0);
     for (int y = 0; y < h; y++)
         {
         const r_u16* row = iVram + ((iDispY + y) & 511) * 1024;
         r_u16* o = out + y * stride;
-        if (!bpp24)
+        if (pairs)
+            {
+            const r_u32* s32 = (const r_u32*)(row + iDispX); r_u32* d32 = (r_u32*)o;
+            for (int i = 0, n = w >> 1; i < n; i++)
+                {
+                const r_u32 v = s32[i];
+                const r_u32 g = v & 0x03E003E0u;                                    // hijau 5-bit -> 6-bit (bit atas diulang)
+                d32[i] = ((v & 0x001F001Fu) << 11) | (g << 1) | ((g >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu);
+                }
+            }
+        else if (!bpp24)
             for (int x = 0; x < w; x++)
                 {
                 r_u32 v = row[(iDispX + x) & 1023];
@@ -87,10 +124,10 @@ void CGpu::Gp1(r_u32 w)
         case 0x00: Reset(); break;
         case 0x01: iGot = iNeed = 0; iPolyline = false; break;
         case 0x02: iIrq = false; break;
-        case 0x03: iDispOff = (w & 1) != 0; break;
+        case 0x03: iDispOff = (w & 1) != 0; gDirty = true; break;
         case 0x04: iDmaDir = w & 3; break;
-        case 0x05: iDispX = w & 0x3FF; iDispY = (w >> 10) & 0x1FF; break;
-        case 0x08: iDispMode = w & 0x7F; break;
+        case 0x05: iDispX = w & 0x3FF; iDispY = (w >> 10) & 0x1FF; UpdateDisplayRect(); break;
+        case 0x08: iDispMode = w & 0x7F; UpdateDisplayRect(); break;
         case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17: case 0x18: case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F:
             switch (w & 15)
                 {
@@ -170,7 +207,7 @@ void CGpu::Execute()
         iXx = iFifo[1] & 0x3FF; iXy = (iFifo[1] >> 16) & 0x1FF;
         iXw = iFifo[2] & 0x3FF; if (!iXw) iXw = 1024;
         iXh = (iFifo[2] >> 16) & 0x1FF; if (!iXh) iXh = 512;
-        iXcx = 0; iXcy = 0; iXferIn = true; return;
+        iXcx = 0; iXcy = 0; iXferIn = true; gDbgXfer++; MarkWrapped(iXx, iXy, iXw, iXh); return;
         }
     if (cmd >= 0xC0 && cmd <= 0xDF)
         {
@@ -200,7 +237,7 @@ void CGpu::XferWrite(r_u32 w)
         r_u16 px = (r_u16)(w >> (16 * k));
         int x = (iXx + iXcx) & 1023, y = (iXy + iXcy) & 511;
         if (!(iCheckMask && (iVram[y * 1024 + x] & 0x8000))) iVram[y * 1024 + x] = (r_u16)(px | (iSetMask ? 0x8000 : 0));
-        if (++iXcx == iXw) { iXcx = 0; if (++iXcy == iXh) iXferIn = false; }
+        if (++iXcx == iXw) { iXcx = 0; if (++iXcy == iXh) { iXferIn = false; MarkWrapped(iXx, iXy, iXw, iXh); } }
         }
     }
 
@@ -223,6 +260,7 @@ void CGpu::FillRect()
     r_u16 px = (r_u16)(((c & 255) >> 3) | ((((c >> 8) & 255) >> 3) << 5) | ((((c >> 16) & 255) >> 3) << 10));
     int x = iFifo[1] & 0x3F0, y = (iFifo[1] >> 16) & 0x1FF;
     int w = (int)(((iFifo[2] & 0x3FF) + 0xF) & ~0xFu), h = (iFifo[2] >> 16) & 0x1FF;
+    MarkWrapped(x, y, w, h);
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) iVram[((y + j) & 511) * 1024 + ((x + i) & 1023)] = px;
     }
 
@@ -230,6 +268,7 @@ void CGpu::CopyVram()
     {
     int sx = iFifo[1] & 0x3FF, sy = (iFifo[1] >> 16) & 0x1FF, dx = iFifo[2] & 0x3FF, dy = (iFifo[2] >> 16) & 0x1FF;
     int w = iFifo[3] & 0x3FF; if (!w) w = 1024; int h = (iFifo[3] >> 16) & 0x1FF; if (!h) h = 512;
+    MarkWrapped(dx, dy, w, h);
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
             {
@@ -396,6 +435,7 @@ void CGpu::DrawTri(const V& a0, const V& b0, const V& c0, r_u32 cmd, r_u32 clut)
     { const int ay2 = iAreaY2 > 511 ? 511 : iAreaY2;                       // VRAM hanya 512 baris
       miny = Clamp(miny, iAreaY1, ay2); maxy = Clamp(maxy, iAreaY1, ay2); }
     if (minx > maxx || miny > maxy) return;
+    MarkRect(minx, miny, maxx, maxy); gDbgTri++; gDbgPix += (unsigned)((maxx - minx + 1) * (maxy - miny + 1) / 2);   // piksel ~ setengah kotak pembatas
 
     // edge: wA = E(B,C,p), wB = E(C,A,p), wC = E(A,B,p);  E(p0,p1,p) = (p1.x-p0.x)*(p.y-p0.y) - (p1.y-p0.y)*(p.x-p0.x)
     const int dxA = -(C->y - B->y), dyA = (C->x - B->x);
@@ -500,6 +540,7 @@ void CGpu::DrawRect(r_u32 cmd)
         int ya = y > iAreaY1 ? y : iAreaY1, yb = (y + h - 1) < iAreaY2 ? (y + h - 1) : iAreaY2;
         if (xa < 0) xa = 0; if (xb > 1023) xb = 1023; if (ya < 0) ya = 0; if (yb > 511) yb = 511;
         if (xa > xb || ya > yb) return;
+        MarkRect(xa, ya, xb, yb); gDbgRect++; gDbgPix += (unsigned)((xb - xa + 1) * (yb - ya + 1));
         TFastCtx fc; fc.vram = iVram; fc.texX = iTexX; fc.texY = iTexY; fc.cx = (int)(clut & 0x3F) * 16; fc.cy = (int)((clut >> 6) & 0x1FF);
         fc.setMask = iSetMask ? 0x8000 : 0; fc.raw = raw;
         if (!tex)
@@ -512,6 +553,7 @@ void CGpu::DrawRect(r_u32 cmd)
         else FastRectTex<1>(fc, x, y, xa, xb, ya, yb, u0, v0, iFlipX, iFlipY, cr, cg, cb);
         return;
         }
+    MarkRect(x, y, x + w - 1, y + h - 1);
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
             {
@@ -532,6 +574,7 @@ void CGpu::DrawLine(const V& a, const V& b, r_u32 cmd)
     const bool gour = cmd & 0x10, semi = cmd & 2;
     int dx = b.x - a.x, dy = b.y - a.y; int n = (dx < 0 ? -dx : dx); int ady = (dy < 0 ? -dy : dy); if (ady > n) n = ady;
     if (n > 1023) return;
+    MarkRect(a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y);
     for (int i = 0; i <= n; i++)
         {
         int x = n ? a.x + dx * i / n : a.x, y = n ? a.y + dy * i / n : a.y;
@@ -547,5 +590,5 @@ bool CGpu::LoadState(const CStateReader& r)
     {
     if (!r.Has("GPU0", (r_u32)sizeof(CGpu))) return false;
     r_u16* keep = iVram;                                 // pointer VRAM milik pemanggil tidak ikut ditimpa
-    r.Copy("GPU0", this, (r_u32)sizeof(CGpu)); iVram = keep; return true;
+    r.Copy("GPU0", this, (r_u32)sizeof(CGpu)); iVram = keep; UpdateDisplayRect(); return true;
     }
