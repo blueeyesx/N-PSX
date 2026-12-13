@@ -1,0 +1,134 @@
+name: GCC4Symbian ARMv5T compatibility probe (S60 FP2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/test-gcc4symbian-fp2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gcc4symbian-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout N-PSX
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git perl flex bison texinfo wget curl unzip unshield \
+            libc6:i386 zlib1g:i386 libstdc++6:i386 libgcc-s1:i386 \
+            ca-certificates python3
+
+      - name: Install S60 3rd FP2 SDK (GnuPoc)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-sdk"
+          cd "$RUNNER_TEMP/symbian-sdk"
+          WITH_FP1=0 sh setup.sh
+          source ./env.sh
+          test -f "$EPOCROOT/epoc32/include/e32base.h"
+          echo "S60 FP2 SDK ready at $EPOCROOT"
+
+      - name: Build GCC4Symbian toolchain from its upstream script
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/fedor4ever/GCC4Symbian.git "$RUNNER_TEMP/GCC4Symbian"
+          cd "$RUNNER_TEMP/GCC4Symbian"
+          # The upstream script defaults to six parallel jobs; use two on the
+          # standard GitHub-hosted runner to avoid exhausting its memory.
+          sed -i 's/^MAKEJOBS=-j6$/MAKEJOBS=-j2/' build-toolchain.sh
+          bash ./build-toolchain.sh
+          PREFIX="$HOME/gcc-builds/gcc-12.1.0"
+          COMPILER="$PREFIX/bin/arm-none-symbianelf-g++"
+          test -x "$COMPILER"
+          "$COMPILER" --version
+          echo "GCC4_PREFIX=$PREFIX" >> "$GITHUB_ENV"
+          echo "GCC4_COMPILER=$COMPILER" >> "$GITHUB_ENV"
+
+      - name: Compile N-PSX portable CPU core with GCC4Symbian ARMv5T
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/gcc4symbian
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -O2 -Iinc -Isrc -c src/R3000.cpp \
+            -o output/gcc4symbian/R3000.o
+          "$GCC4_COMPILER" \
+            -march=armv5t -mthumb-interwork -msoft-float \
+            -fno-exceptions -fno-rtti -fno-short-enums \
+            -O2 -Iinc -Isrc -c src/R3000Blocks.cpp \
+            -o output/gcc4symbian/R3000Blocks.o
+          file output/gcc4symbian/*.o
+          ls -lh output/gcc4symbian/
+
+      - name: Compile S60 FP2 SDK header probe with GCC4Symbian
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-sdk"
+          source ./env.sh
+          INC="$EPOCROOT/epoc32/include"
+          # Linux is case-sensitive, so locate the SDK files without assuming case.
+          GCCE_HEADER="$(find "$INC/gcce" -maxdepth 1 -type f -iname 'gcce.h' | head -n1)"
+          PRODUCT_HRH="$(find "$INC/variant" -maxdepth 1 -type f -iname 'symbian_os_v9.*.hrh' | sort | tail -n1)"
+          test -f "$GCCE_HEADER" && test -f "$PRODUCT_HRH"
+          echo "gcce.h : $GCCE_HEADER"
+          echo "product: $PRODUCT_HRH"
+          # Shared flags, reused by the next step.
+          cat > "$RUNNER_TEMP/symbian-flags.sh" <<FLAGS
+          export SYM_FLAGS="-std=gnu++03 -fpermissive -w -march=armv5t -mthumb-interwork -msoft-float -fno-exceptions -fno-rtti -fno-short-enums -fshort-wchar -include $GCCE_HEADER -D__SYMBIAN32__ -D__GCCE__ -D__GCC32__ -D__EPOC32__ -D__MARM__ -D__MARM_ARMV5__ -D__EXE__ -D_UNICODE -D__SUPPORT_CPP_EXCEPTIONS__ '-D__PRODUCT_INCLUDE__=\\"$PRODUCT_HRH\\"' -I$INC -I$INC/variant -I$INC/stdapis -isystem $GCC4_PREFIX/arm-none-symbianelf/sys-include"
+          FLAGS
+          cat > "$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp" <<'EOF'
+          // Lowest-level Symbian ABI header only.
+          #include <e32def.h>
+          typedef char TInt_must_be_32_bit[(sizeof(TInt) == 4) ? 1 : -1];
+          TInt Gcc4SymbianSdkProbe(TInt value)
+              {
+              return value + 1;
+              }
+          EOF
+          source "$RUNNER_TEMP/symbian-flags.sh"
+          eval "\"$GCC4_COMPILER\" $SYM_FLAGS \
+            -c \"$RUNNER_TEMP/gcc4symbian-sdk-probe.cpp\" \
+            -o \"$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o\""
+          file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-header-probe.o"
+
+      - name: Compile higher-level S60 FP2 C++ headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-sdk"
+          source ./env.sh
+          source "$RUNNER_TEMP/symbian-flags.sh"
+          cat > "$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp" <<'EOF'
+          #include <e32base.h>
+          #include <e32std.h>
+          class TGcc4SymbianProbe : public CBase
+              {
+          public:
+              TInt Value() const { return 42; }
+              };
+          EOF
+          eval "\"$GCC4_COMPILER\" $SYM_FLAGS \
+            -c \"$RUNNER_TEMP/gcc4symbian-e32base-probe.cpp\" \
+            -o \"$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o\""
+          file "$GITHUB_WORKSPACE/output/gcc4symbian/S60FP2-e32base-probe.o"
+
+      - name: Upload compile-only test objects
+        uses: actions/upload-artifact@v4
+        with:
+          name: n-psx-gcc4symbian-armv5t-probe
+          path: output/gcc4symbian/
+          if-no-files-found: error
