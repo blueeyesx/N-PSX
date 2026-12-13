@@ -3,10 +3,11 @@
 
 CGameLibrary* CGameLibrary::NewL(RFs& aFs)
     {
-    TLog::Write(_L8("LIB: sebelum alokasi objek"));
-    TLog::Write(_L8("LIB: ukuran objek dicatat"));
-    CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
-    TLog::Write(_L8("LIB: objek berhasil dialokasikan"));
+    TLog::Write(_L8("LIB: sebelum alokasi memori mentah"));
+    TAny* mem = User::AllocL(sizeof(CGameLibrary));
+    TLog::Write(_L8("LIB: alokasi memori mentah berhasil"));
+    CGameLibrary* lib = new (mem) CGameLibrary(aFs);
+    TLog::Write(_L8("LIB: constructor selesai"));
     return lib;
     }
 CGameLibrary::~CGameLibrary() { iGames.Close(); }
