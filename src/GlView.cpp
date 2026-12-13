@@ -68,13 +68,28 @@ void CGlView::ConstructL(const TRect& aRect)
     iCore->SetFrameSkip(iUi.Cfg().iFrameSkip);
     iCore->SetCpuMode(iUi.Cfg().iCpuMode);
     iCore->LoadBios(PsxBiosFile());
-    iLib  = CGameLibrary::NewL(iUi.Fs());
+
+    TLog::Write(_L8("VIEW: sebelum library create"));
+    iLib = CGameLibrary::NewL(iUi.Fs());
+    TLog::Write(_L8("VIEW: library object dibuat"));
     iLib->iMode = iUi.Cfg().iViewMode;
-    iLib->ScanL();
-    TLog::Write(_L8("VIEW: library siap"));
+    TLog::Write(_L8("VIEW: sebelum scan ROM"));
+    TRAPD(scanErr, iLib->ScanL());
+    if (scanErr != KErrNone)
+        {
+        TBuf8<64> msg;
+        msg.Format(_L8("VIEW: scan ROM gagal %d"), scanErr);
+        TLog::Write(msg);
+        }
+    else TLog::Write(_L8("VIEW: scan ROM selesai"));
+
+    TLog::Write(_L8("VIEW: sebelum text create"));
     iText = CGlText::NewL();
     TLog::Write(_L8("VIEW: text siap"));
+    TLog::Write(_L8("VIEW: sebelum wallpaper"));
     SetWallpaper(iUi.Cfg().iWallpaper);
+    TLog::Write(_L8("VIEW: wallpaper selesai"));
+    TLog::Write(_L8("VIEW: sebelum timer"));
     iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
     iTimer->Start(0, KFrameUs, TCallBack(Tick, this));
     TLog::Write(_L8("VIEW: timer berjalan"));
