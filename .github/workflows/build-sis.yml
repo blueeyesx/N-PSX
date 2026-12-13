@@ -1,0 +1,218 @@
+name: Build N-PSX SIS (S60 3rd FP1, GnuPoc GCCE)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/build-sis.yml"
+      - "src/**"
+      - "inc/**"
+      - "group/**"
+      - "data/**"
+      - "lang/**"
+      - "icon/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build-sis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout N-PSX
+        uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git perl flex bison zlib1g-dev unzip curl unshield \
+            libc6:i386 zlib1g:i386 libstdc++6:i386 libgcc-s1:i386 ca-certificates python3
+
+      - name: Install GnuPoc S60v3 toolchain
+        run: |
+          git clone --depth 1 https://github.com/manojanasuri16/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          WITH_FP1=1 sh setup.sh
+
+      - name: Install extracted OpenGL ES 1.1 FP1 plugin into SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+
+          ARCHIVE="$RUNNER_TEMP/OpenGL_ES_1.1_S60_FP1_extracted.zip"
+          curl -fL --retry 3 \
+            "https://github.com/blueeyesx/N-PSX/releases/download/sdks60v31/OpenGL_ES_1.1_S60_FP1_extracted.zip" \
+            -o "$ARCHIVE"
+          echo "f8d8f872580d705bd1bd6e5942e516adfaabdba24aa84bc55b729432f3fae95c  $ARCHIVE" | sha256sum -c -
+
+          PLUGIN_DIR="$RUNNER_TEMP/opengl-plugin"
+          mkdir -p "$PLUGIN_DIR"
+          unzip -q "$ARCHIVE" -d "$PLUGIN_DIR"
+
+          # Prefer the genuine gl.h shipped with the installed S60 3rd FP1 base SDK.
+          # The extracted OpenGL plugin archive contains egl.h/egltypes.h but may omit gl.h.
+          SDK_GL_HEADER="$(find "$EPOCROOT/epoc32/include" -type f -iname 'gl.h' -print -quit || true)"
+          PLUGIN_EGL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egl.h' -print -quit)"
+          PLUGIN_EGLTYPES_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'egltypes.h' -print -quit)"
+          PLUGIN_GL_HEADER="$(find "$PLUGIN_DIR" -type f -iname 'gl.h' -print -quit)"
+
+          if [ -n "$SDK_GL_HEADER" ] && [ -s "$SDK_GL_HEADER" ]; then
+            GL_HEADER="$SDK_GL_HEADER"
+            echo "Using genuine gl.h from S60 FP1 base SDK: $GL_HEADER"
+          elif [ -n "$PLUGIN_GL_HEADER" ] && [ -s "$PLUGIN_GL_HEADER" ]; then
+            GL_HEADER="$PLUGIN_GL_HEADER"
+            echo "Using gl.h from extracted OpenGL ES plugin: $GL_HEADER"
+          else
+            echo "::error::gl.h was not found in either the installed S60 FP1 base SDK or the extracted OpenGL ES plugin."
+            echo "=== SDK header search ==="
+            find "$EPOCROOT/epoc32/include" -type f -iname '*.h' -print | grep -iE '/(gles|gles|opengles|gl)/|gl\.h$' | sort || true
+            echo "=== Plugin header files ==="
+            find "$PLUGIN_DIR" -type f -iname '*.h' -print | sort
+            exit 1
+          fi
+
+          for header in "$PLUGIN_EGL_HEADER" "$PLUGIN_EGLTYPES_HEADER" "$GL_HEADER"; do
+            if [ -z "$header" ] || [ ! -s "$header" ]; then
+              echo "::error::Required OpenGL ES header missing or empty: $header"
+              exit 1
+            fi
+          done
+
+          # Install both include spellings for Linux case-sensitive filesystems.
+          HEADER_DEST="$EPOCROOT/epoc32/include/GLES"
+          for INCLUDE_DIR in "$EPOCROOT/epoc32/include/GLES" "$EPOCROOT/epoc32/include/gles"; do
+            mkdir -p "$INCLUDE_DIR"
+            for pair in "$PLUGIN_EGL_HEADER:egl.h" "$PLUGIN_EGLTYPES_HEADER:egltypes.h" "$GL_HEADER:gl.h"; do
+              SOURCE_FILE="${pair%:*}"
+              TARGET_FILE="$INCLUDE_DIR/${pair##*:}"
+              if [ "$(realpath "$SOURCE_FILE")" != "$(realpath -m "$TARGET_FILE")" ]; then
+                cp -f "$SOURCE_FILE" "$TARGET_FILE"
+              else
+                echo "Already in place: $TARGET_FILE"
+              fi
+            done
+          done
+
+          GLES_LIB_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.lib' -printf '%h' -quit)"
+          GLES_DSO_SOURCE="$(find "$PLUGIN_DIR" -type f -path '*/OpenGLPlugin/epoc32/release/armv5/lib/libGLES_CM.dso' -printf '%h' -quit)"
+          test -n "$GLES_LIB_SOURCE"
+          test -n "$GLES_DSO_SOURCE"
+          LIB_DEST="$EPOCROOT/epoc32/release/armv5/lib"
+          mkdir -p "$LIB_DEST"
+          cp -f "$GLES_LIB_SOURCE/libGLES_CM.lib" "$LIB_DEST/libGLES_CM.lib"
+          cp -f "$GLES_DSO_SOURCE/libGLES_CM.dso" "$LIB_DEST/libGLES_CM.dso"
+
+          echo "=== Installed OpenGL ES headers ==="
+          ls -l "$HEADER_DEST"
+          echo "=== Installed ARMv5 GLES import/runtime libraries ==="
+          ls -l "$LIB_DEST/libGLES_CM.lib" "$LIB_DEST/libGLES_CM.dso"
+          test -s "$HEADER_DEST/egl.h"
+          test -s "$HEADER_DEST/egltypes.h"
+          test -s "$HEADER_DEST/gl.h"
+          test -s "$LIB_DEST/libGLES_CM.lib"
+          test -s "$LIB_DEST/libGLES_CM.dso"
+
+          # S60 OpenGL ES 1.1 uses libGLES_CM.lib as the import library
+          # for both EGL and GLES. N-PSX therefore links only this library;
+          # do not fabricate or rename a separate libEGL library.
+          echo "Using libGLES_CM.lib for EGL + OpenGL ES imports."
+
+      - name: Verify FP1 environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          echo "EPOCROOT=$EPOCROOT"
+          test -f "$EPOCROOT/epoc32/include/e32base.h"
+          command -v bldmake
+          command -v abld
+          command -v arm-none-symbianelf-g++
+          echo "--- alat packaging yang tersedia ---"
+          for t in makesis makekeys signsis mifconv; do
+            if command -v "$t" >/dev/null 2>&1; then echo "OK   $t -> $(command -v "$t")"; else echo "MISS $t"; fi
+          done
+
+      - name: Build N-PSX for S60 3rd FP1 (GCCE UREL)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          cd "$GITHUB_WORKSPACE/group"
+          bldmake bldfiles
+          abld build gcce urel 2>&1 | tee "$RUNNER_TEMP/abld.log"
+          EXE="$EPOCROOT/epoc32/release/gcce/urel/NPSX.exe"
+          test -s "$EXE"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp -v "$EXE" "$GITHUB_WORKSPACE/output/NPSX.exe"
+          ls -lh "$GITHUB_WORKSPACE/output/NPSX.exe"
+
+      - name: Package SIS and self-sign SISX
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          source ./env-fp1.sh
+          OUT="$GITHUB_WORKSPACE/output"
+          STAGE="$RUNNER_TEMP/sis-stage"
+          rm -rf "$STAGE"; mkdir -p "$STAGE"
+
+          # 1) Kumpulkan berkas yang akan masuk paket (path relatif -> tidak
+          #    bergantung pada cara makesis memetakan \\epoc32).
+          cp "$EPOCROOT/epoc32/release/gcce/urel/NPSX.exe" "$STAGE/"
+          RSC="$(find "$EPOCROOT/epoc32/data/z" -type f -iname 'NPSX.rsc' | head -n1)"
+          REG="$(find "$EPOCROOT/epoc32/data/z" -type f -iname 'NPSX_reg.rsc' | head -n1)"
+          test -s "$RSC" && test -s "$REG"
+          cp "$RSC" "$STAGE/NPSX.rsc"
+          cp "$REG" "$STAGE/NPSX_reg.rsc"
+          cp "$GITHUB_WORKSPACE/lang/en.txt" "$GITHUB_WORKSPACE/lang/id.txt" "$STAGE/"
+
+          # 2) Ikon: SVG -> MIF. Jika mifconv gagal, SIS tetap dibuat tanpa ikon.
+          HAVE_MIF=0
+          if command -v mifconv >/dev/null 2>&1; then
+            ( cd "$GITHUB_WORKSPACE/icon" && mifconv "$STAGE/NPSX.mif" /c32 NPSX.svg ) \
+              && test -s "$STAGE/NPSX.mif" && HAVE_MIF=1 || true
+          fi
+          [ "$HAVE_MIF" = 1 ] && echo "Ikon MIF dibuat." || echo "::warning::mifconv gagal; paket dibuat tanpa ikon .mif"
+
+          # 3) Tulis .pkg dari group/NPSX.pkg: ganti path sumber ke berkas stage.
+          {
+            sed -n '1,/^\[0x/p' "$GITHUB_WORKSPACE/group/NPSX.pkg"
+            echo '"NPSX.exe"-"!:\sys\bin\NPSX.exe"'
+            echo '"NPSX.rsc"-"!:\resource\apps\NPSX.rsc"'
+            echo '"NPSX_reg.rsc"-"!:\private\10003a3f\apps\NPSX_reg.rsc"'
+            [ "$HAVE_MIF" = 1 ] && echo '"NPSX.mif"-"!:\resource\apps\NPSX.mif"'
+            echo '"en.txt"-"E:\PSX\lang\en.txt"'
+            echo '"id.txt"-"E:\PSX\lang\id.txt"'
+          } > "$STAGE/NPSX.pkg"
+          echo "=== NPSX.pkg ==="; cat "$STAGE/NPSX.pkg"
+
+          # 4) makesis
+          cd "$STAGE"
+          command -v makesis >/dev/null || { echo "::error::makesis tidak ada di toolchain ini."; exit 1; }
+          makesis NPSX.pkg NPSX.sis
+          test -s NPSX.sis
+          cp -v NPSX.sis "$OUT/"
+
+          # 5) Tanda tangan sendiri (self-signed)
+          makekeys -cert -password symbian -len 2048 \
+            -dname "CN=NPSX OU=Dev O=Dev C=ID" npsx.key npsx.cer
+          signsis NPSX.sis NPSX.sisx npsx.cer npsx.key symbian
+          test -s NPSX.sisx
+          cp -v NPSX.sisx "$OUT/"
+          ls -lh "$OUT"
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n-psx-sis
+          path: output/
+          if-no-files-found: warn
