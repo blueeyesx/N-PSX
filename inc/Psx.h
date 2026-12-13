@@ -122,6 +122,7 @@ private:
     TInt     iVblankAcc;      // siklus sejak VBLANK terakhir
     TInt     iFrameSkip, iFrameCount;
     TInt     iBudget, iLogTick;   // iBudget: instruksi yang benar-benar dijalankan pada langkah terakhir; iLogTick: penghitung log
+    TTime    iLastStep, iLastPresent; TBool iHaveLast; TInt64 iCredit;   // pacing waktu nyata: kredit instruksi = waktu berlalu x 33,87 MHz
     TBool    iForcePresent;       // paksa unggah layar walau tidak ada perubahan
     // statistik diagnosis (dirata-ratakan lalu ditulis ke log tiap 150 langkah)
     TInt     iStatInstr, iStatPresents, iStatPresentUs;
