@@ -4,11 +4,7 @@
 CGameLibrary* CGameLibrary::NewL(RFs& aFs)
     {
     TLog::Write(_L8("LIB: sebelum alokasi objek"));
-    TInt freeHeap = 0;
-    TInt heapErr = User::Available(freeHeap);
-    TBuf8<96> mem;
-    mem.Format(_L8("LIB: heap err %d, tersedia %d, ukuran objek %d"), heapErr, freeHeap, (TInt)sizeof(CGameLibrary));
-    TLog::Write(mem);
+    TLog::Write(_L8("LIB: ukuran objek dicatat"));
     CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
     TLog::Write(_L8("LIB: objek berhasil dialokasikan"));
     return lib;
@@ -49,13 +45,13 @@ void CGameLibrary::ScanL()
         TPtrC ext = p.Ext();
         TBool cue = ext.CompareF(_L(".cue")) == 0, bin = ext.CompareF(_L(".bin")) == 0;
         if (!(cue || bin || ext.CompareF(_L(".iso")) == 0 || ext.CompareF(_L(".img")) == 0)) continue;
-        if (bin && HasCue(dir, p.Name())) continue;            // .bin yang punya .cue dilewati
+        if (bin && HasCue(dir, p.Name())) continue;
         TGameEntry g;
         g.iPath = PsxDir(EDirGames); g.iPath.Append(e.iName);
         g.iName.Copy(p.Name().Left(Min(p.Name().Length(), 48)));
         g.iExt.Copy(ext.Mid(1).Left(Min(ext.Length() - 1, 8))); g.iExt.UpperCase();
         g.iSizeKB = e.iSize / 1024;
-        if (cue)                                                // ukuran sebenarnya ada di .bin
+        if (cue)
             {
             TFileName b = PsxDir(EDirGames); b.Append(p.Name()); b.Append(_L(".bin"));
             TEntry be; if (iFs.Entry(b, be) == KErrNone) g.iSizeKB = be.iSize / 1024;
@@ -87,7 +83,6 @@ void CGameLibrary::EnsureVisible(TInt aCols, TInt aVisRows)
     if (iTopRow < 0) iTopRow = 0;
     }
 
-// aMode: 0 daftar, 1 = 2x2, 2 = 2x3, 3 = 3x3, 4 = 3x4 (kolom x baris saat potret; saat landscape dibalik)
 void CGameLibrary::GridDims(TInt aMode, TBool aLandscape, TInt& aCols, TInt& aRows) const
     {
     switch (aMode)
@@ -110,7 +105,6 @@ void CGameLibrary::FormatInfo(const TGameEntry& g, const TDesC& aStatesLbl, TDes
     l3.Format(_L("%02d/%02d/%04d  -  %S: %d"), d.Day() + 1, d.Month() + 1, d.Year(), &aStatesLbl, g.iStates);
     }
 
-// Cover: <nama>.jpg|png (varian 0) atau <nama>_2.jpg|png, <nama>_3 ... (varian 1, 2, ...)
 TBool CGameLibrary::CoverPath(const TGameEntry& g, TInt aVar, TFileName& aOut) const
     {
     TFileName base = PsxDir(EDirCover); base.Append(g.iName);
