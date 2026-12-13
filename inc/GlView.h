@@ -54,7 +54,7 @@ private:
     CPeriodic* iTimer;
     TOrientMode iEff;
     TScreen iScreen;
-    TBool iBusy;               // cegah masuk ulang saat decode gambar (scheduler bersarang)
+    TBool iBusy, iPresented;               // cegah masuk ulang saat decode gambar (scheduler bersarang)
     TInt iSel;                 // item menu terpilih
     GLfloat iScroll;           // offset UV wallpaper (gerak)
     CPsxCore* iCore;
