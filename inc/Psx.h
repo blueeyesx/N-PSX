@@ -120,6 +120,7 @@ private:
     CDisc*   iDisc;
     TInt     iVblankAcc;      // siklus sejak VBLANK terakhir
     TInt     iFrameSkip, iFrameCount;
+    TInt     iBudget, iLogTick;   // anggaran instruksi per langkah (adaptif), penghitung log
     TInt     iCardTimer;      // tunda penyimpanan beberapa langkah setelah tulis terakhir
     TUint16  iPad[2];
     RArray<TUint32> iCheatAddr;
