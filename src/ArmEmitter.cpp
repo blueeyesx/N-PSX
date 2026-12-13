@@ -78,13 +78,13 @@ bool CArmEmitter::PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord)
     return true;
     }
 
-bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost)
+bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost, unsigned aTempHost)
     {
     if ((aMips >> 26) != 0) return false;
     const unsigned funct = aMips & 63;
     const unsigned sh = (aMips >> 6) & 31;
     // r13-r15 are reserved for stack, link and program counter by the generated-code ABI.
-    if (aRdHost > 12 || aRsHost > 12 || aRtHost > 12)
+    if (aRdHost > 12 || aRsHost > 12 || aRtHost > 12 || aTempHost > 12)
         { iGood = false; return false; }
     // MIPS register zero is supplied by the caller as a permanently zero host register.
     if (((aMips >> 11) & 31) == 0) return true;
@@ -119,8 +119,12 @@ bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost
         case 0x07: // SRAV
             {
             const unsigned type = (funct == 0x04) ? 0 : ((funct == 0x06) ? 1 : 2);
-            // ARM register-controlled shift: Rs in bits 11:8, bit 4 set.
-            const TArmWord operand = (aRsHost << 8) | 0x10u | (type << 5) | aRtHost;
+            // MIPS variable shifts use only the low five bits of Rs. ARM register
+            // shifts consume the low eight bits, so mask into a scratch first.
+            // The scratch may alias rd or rs, but must not destroy the value in rt.
+            if (aTempHost == aRtHost) { iGood = false; return false; }
+            if (!Put(0xE200001Fu | (aTempHost << 12) | (aRsHost << 16))) return false; // AND temp,rs,#31
+            const TArmWord operand = (aTempHost << 8) | 0x10u | (type << 5) | aRtHost;
             return Put(0xE1A00000u | (aRdHost << 12) | operand);
             }
         default:
