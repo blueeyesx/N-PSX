@@ -199,3 +199,12 @@ BIOS TIDAK disertakan dan harus dipasang manual: salin scph1001.bin (512 KB) ke 
 Uji boot di PC (opsional): cd tests && make boot BIOS=/path/scph1001.bin   (menulis layar.ppm dan audio.wav)
 - Sensor API nyata (Orientation.cpp), Bluetooth netplay, submenu bahasa/multiplayer
 - Cocokkan UID, header SDK, dan kapabilitas dengan sertifikat/Open Signed Anda
+
+## Optimasi kecepatan (v-speed)
+- Temuan dari log perangkat: satu langkah emulasi memakan ~70 ms (bukan 33 ms) karena konversi + `glTexImage2D` layar dilakukan SETIAP langkah (~40 ms di N95), padahal game baru mengganti layar tiap beberapa langkah.
+- Layar hanya dikonversi/diunggah bila ada gambar/transfer yang menyentuh area tampil (Gpu.cpp: TakeDirty), unggah memakai `glTexSubImage2D` hanya w x h piksel, Convert 2 piksel sekaligus.
+- Loop CPU berbasis waktu nyata (30 ms per langkah), bukan anggaran instruksi adaptif; VBLANK dipicu per ~4096 instruksi.
+- Loop tunggu (busy-wait, mis. VSync) dideteksi dan sisa irisan dilewati (R3000Blocks.cpp: IdleCheck) tanpa mengubah hasil.
+- Read-ahead 32 KB untuk pembacaan disc beruntun.
+- Log kini memuat rincian: SPEED / CPU / GPU+CD / TAMPIL tiap 150 langkah.
+- Uji: `tests/test_speed.cpp`.
