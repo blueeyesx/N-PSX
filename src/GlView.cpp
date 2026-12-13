@@ -67,6 +67,7 @@ void CGlView::ConstructL(const TRect& aRect)
     TBuf8<96> hm; hm.Format(_L8("VIEW: heap bebas %d, blok terbesar %d"), avail, big);
     TLog::Write(hm);
     }
+    { TBuf8<64> sz; sz.Format(_L8("VIEW: sizeof lib %d entry %d"), (TInt)sizeof(CGameLibrary), (TInt)sizeof(TGameEntry)); TLog::Write(sz); }
     TLog::Write(_L8("VIEW: sebelum library create"));
     iLib = CGameLibrary::NewL(iUi.Fs());
     TLog::Write(_L8("VIEW: library object dibuat"));
