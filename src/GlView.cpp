@@ -62,24 +62,26 @@ void CGlView::ConstructL(const TRect& aRect)
     TLog::Write(_L8("VIEW: mulai EGL"));
     InitEgl();
     TLog::Write(_L8("VIEW: EGL selesai"));
+    {
+    TInt big = 0; TInt avail = User::Available(big);
+    TBuf8<96> hm; hm.Format(_L8("VIEW: heap bebas %d, blok terbesar %d"), avail, big);
+    TLog::Write(hm);
+    }
+    TLog::Write(_L8("VIEW: sebelum library create"));
+    iLib = CGameLibrary::NewL(iUi.Fs());
+    TLog::Write(_L8("VIEW: library object dibuat"));
     iCore = CPsxCore::NewL(iUi.Fs(), *this);
     TLog::Write(_L8("VIEW: core siap"));
+    {
+    TInt big2 = 0; TInt avail2 = User::Available(big2);
+    TBuf8<96> hm2; hm2.Format(_L8("VIEW: heap sisa %d, blok terbesar %d"), avail2, big2);
+    TLog::Write(hm2);
+    }
     InputLoad(iUi.Fs(), iKeys);
     iCore->SetFrameSkip(iUi.Cfg().iFrameSkip);
     iCore->SetCpuMode(iUi.Cfg().iCpuMode);
     iCore->LoadBios(PsxBiosFile());
 
-    TLog::Write(_L8("VIEW: sebelum library create"));
-    TInt libErr = KErrNone;
-    TRAP(libErr, iLib = CGameLibrary::NewL(iUi.Fs()));
-    if (libErr != KErrNone)
-        {
-        TBuf8<64> msg;
-        msg.Format(_L8("VIEW: library create gagal %d"), libErr);
-        TLog::Write(msg);
-        User::Leave(libErr);
-        }
-    TLog::Write(_L8("VIEW: library object dibuat"));
     iLib->iMode = iUi.Cfg().iViewMode;
     TLog::Write(_L8("VIEW: sebelum scan ROM"));
     TRAPD(scanErr, iLib->ScanL());

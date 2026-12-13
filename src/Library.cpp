@@ -3,9 +3,7 @@
 
 CGameLibrary* CGameLibrary::NewL(RFs& aFs)
     {
-    TLog::Write(_L8("LIB: sebelum new ELeave"));
     CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
-    TLog::Write(_L8("LIB: constructor selesai"));
     return lib;
     }
 CGameLibrary::~CGameLibrary() { iGames.Close(); }
