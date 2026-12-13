@@ -213,6 +213,7 @@ TInt CPsxCore::LoadDisc(const TDesC& aPath)
     if (!iDisc) { delete iDiscReader; iDiscReader = NULL; return KErrNoMemory; }
     iCpu->Cd().InsertDisc(iDisc);
     if (iBiosOk) { iGpu->Reset(); iCpu->Reset(); }    // boot ulang lewat BIOS dengan disc terpasang
+    LogCoreHeap(_L8("setelah disc dimuat"));
     TLog::Write(_L8("Disc dipasang"));
     return KErrNone;
     }
@@ -242,8 +243,9 @@ void CPsxCore::RunFrame()
         if (++iLogTick >= 150)
             {
             iLogTick = 0;
-            TBuf8<160> m; m.Format(_L8("SPEED: %d instr/langkah, %d ms, ~%d%% inv=%d flush=%d"), iBudget, us / 1000, iBudget * 100 / 1128960, (TInt)iCpu->iDbgInval, (TInt)iCpu->iDbgFlush);
+            TBuf8<192> m; m.Format(_L8("SPEED: %d instr/langkah, %d ms, ~%d%% inv=%d flush=%d"), iBudget, us / 1000, iBudget * 100 / 1128960, (TInt)iCpu->iDbgInval, (TInt)iCpu->iDbgFlush);
             TLog::Write(m);
+            LogCoreHeap(_L8("game berjalan"));
             }
         }
     for (TInt i = 0; i < iCheatAddr.Count(); i++)     // cheat gaya GameShark 16-bit, ditulis ulang tiap frame
