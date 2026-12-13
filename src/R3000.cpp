@@ -54,7 +54,7 @@ void CR3000::MemWrite(r_u32 a, r_u32 v, int size)
     if (size == 4) *(r_u32*)q = v;
     else if (size == 2) *(r_u16*)q = (r_u16)v;
     else *q = (r_u8)v;
-    if (p < 0x00800000 && iPageHead[(p & KRamMask) >> 12]) InvalidatePage((p & KRamMask) >> 12);        // kode di halaman ini berubah
+    if (p < 0x00800000 && CodeHit(p & KRamMask, (r_u32)size)) InvalidatePage((p & KRamMask) >> 12);        // kode di halaman ini berubah
     }
 
 inline r_u32 CR3000::Fetch(r_u32 pc)

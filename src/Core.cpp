@@ -220,7 +220,7 @@ void CPsxCore::RunFrame()
         if (++iLogTick >= 150)
             {
             iLogTick = 0;
-            TBuf8<96> m; m.Format(_L8("SPEED: %d instr/langkah, %d ms, ~%d%%"), iBudget, us / 1000, iBudget * 100 / 1128960);
+            TBuf8<160> m; m.Format(_L8("SPEED: %d instr/langkah, %d ms, ~%d%% inv=%d flush=%d"), iBudget, us / 1000, iBudget * 100 / 1128960, (TInt)iCpu->iDbgInval, (TInt)iCpu->iDbgFlush);
             TLog::Write(m);
             }
         }

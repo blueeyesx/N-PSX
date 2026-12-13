@@ -121,7 +121,13 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
         }
     b->pc = pc; b->len = (r_u16)n; b->hasBranch = hasBr ? 1 : 0; b->page = ram ? (r_u16)((p0 & KRamMask) >> 12) : 0xFFFF; b->nextInPage = 0;
     iArenaUsed += ((r_u32)sizeof(TBlock) + (r_u32)n * (r_u32)sizeof(TOp) + 7u) & ~7u;
-    if (ram) { b->nextInPage = iPageHead[b->page]; iPageHead[b->page] = b; }          // blok mati (n=0) juga dicatat: kode bisa berubah
+    if (ram)
+        {
+        const r_u32 off0 = p0 & KRamMask, end = off0 + (r_u32)(n > 0 ? n : 1) * 4u;
+        if (!iPageHead[b->page]) { iPageLo[b->page] = off0; iPageHi[b->page] = end; }
+        else { if (off0 < iPageLo[b->page]) iPageLo[b->page] = off0; if (end > iPageHi[b->page]) iPageHi[b->page] = end; }
+        b->nextInPage = iPageHead[b->page]; iPageHead[b->page] = b;
+        }          // blok mati (n=0) juga dicatat: kode bisa berubah
     return b;
     }
 
