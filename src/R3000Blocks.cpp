@@ -133,10 +133,11 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
 
 CR3000::TBlock* CR3000::Lookup(r_u32 pc)
     {
-    TBlock*& slot = iTable[HashPc(pc)];
+    const r_u32 index = HashPc(pc);                    // hitung hash sekali untuk lookup dan pengisian slot
+    TBlock*& slot = iTable[index];
     if (slot && slot->pc == pc) return slot;
     TBlock* b = Compile(pc);
-    if (b) iTable[HashPc(pc)] = b;                       // (Compile bisa mengosongkan tabel bila arena penuh)
+    if (b) slot = b;                                    // Compile bisa mengosongkan tabel bila arena penuh
     return b;
     }
 
