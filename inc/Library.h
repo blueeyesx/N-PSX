@@ -13,7 +13,7 @@ struct TGameEntry
     TInt      iStates;
     TUint     iCoverTex;
     TBool     iCoverTried;
-    TInt      iCoverVar;
+    TInt     iCoverVar;
     };
 
 class CGameLibrary : public CBase
@@ -35,7 +35,17 @@ public:
     TInt iTopRow;
     TInt iMode;
 private:
-    CGameLibrary(RFs& aFs) : iSel(0), iTopRow(0), iMode(0), iFs(aFs) {}
+    CGameLibrary(RFs& aFs) : iFs(aFs)
+        {
+        TLog::Write(_L8("LIB: constructor body masuk"));
+        iSel = 0;
+        TLog::Write(_L8("LIB: iSel siap"));
+        iTopRow = 0;
+        TLog::Write(_L8("LIB: iTopRow siap"));
+        iMode = 0;
+        TLog::Write(_L8("LIB: iMode siap"));
+        TLog::Write(_L8("LIB: constructor body selesai"));
+        }
     TInt  LoadVariant(const TDesC& aName);
     void  SaveVariant(const TDesC& aName, TInt aVar);
     RFs& iFs;
