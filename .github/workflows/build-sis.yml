@@ -219,7 +219,7 @@ jobs:
             sed -n '1,/^\[0x/p' "$GITHUB_WORKSPACE/group/NPSX.pkg"
             echo '"NPSX.exe"-"!:\sys\bin\NPSX.exe"'
             echo '"NPSX.rsc"-"!:\resource\apps\NPSX.rsc"'
-            echo '"NPSX_reg.rsc"-"!:\private\10003a3f\apps\NPSX_reg.rsc"'
+            echo '"NPSX_reg.rsc"-"!:\private\10003a3f\import\apps\NPSX_reg.rsc"'
             [ "$HAVE_MIF" = 1 ] && echo '"NPSX.mif"-"!:\resource\apps\NPSX.mif"'
             echo '"en.txt"-"E:\PSX\lang\en.txt"'
             echo '"id.txt"-"E:\PSX\lang\id.txt"'
