@@ -160,8 +160,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends wine wine32:i386 xvfb
           wine --version
           export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
-          xvfb-run -a wineboot --init
-          wineserver -w
+          # Inisialisasi prefix saja; wineserver tidak ada di PATH pada Ubuntu ini.
+          xvfb-run -a wineboot --init || true
+          sleep 3
 
       - name: Package SIS and self-sign SISX
         shell: bash
