@@ -27,7 +27,7 @@ bool CArmEmitter::EmitMovImm(unsigned aRd, TArmWord aValue, unsigned aCond)
         {
         const unsigned shift = rot * 2;
         const TArmWord candidate = (aValue << shift) | (aValue >> (32-shift == 32 ? 0 : 32-shift));
-        if ((candidate & 0xFFFFFF00u) == 0 && ((candidate >> 0) & 0xFFu) == (aValue >> (32-shift == 32 ? 0 : 32-shift)))
+        if ((candidate & 0xFFFFFF00u) == 0)
             {
             const TArmWord imm = (rot << 8) | (candidate & 0xFFu);
             return Put((aCond<<28) | 0x03A00000u | (aRd<<12) | imm);
