@@ -48,6 +48,9 @@ int main()
     assert(e.EmitMipsAlu(MipsSpecial(1, 2, 0, 0, 0x21), 0, 1, 2, 3));
     assert(e.Size() == 0);
 
+    // JR is not an ALU operation and must not be accepted just because rd is zero.
+    assert(!e.EmitMipsAlu(MipsSpecial(1, 0, 0, 0, 0x08), 0, 1, 0, 3));
+
     puts("ARM emitter tests passed");
     return 0;
     }
