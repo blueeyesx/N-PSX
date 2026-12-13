@@ -1,7 +1,13 @@
 #include <bautils.h>
 #include "Library.h"
 
-CGameLibrary* CGameLibrary::NewL(RFs& aFs) { return new (ELeave) CGameLibrary(aFs); }
+CGameLibrary* CGameLibrary::NewL(RFs& aFs)
+    {
+    TLog::Write(_L8("LIB: sebelum alokasi objek"));
+    CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
+    TLog::Write(_L8("LIB: objek berhasil dialokasikan"));
+    return lib;
+    }
 CGameLibrary::~CGameLibrary() { iGames.Close(); }
 
 static TBool HasCue(CDir* aDir, const TDesC& aBase)
