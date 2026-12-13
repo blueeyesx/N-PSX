@@ -209,11 +209,11 @@ void CPsxCore::RunFrame()
         iCpu->RunTimed(iBudget);                      // CPU + waktu CD-ROM
         iVblankAcc += iBudget;                        // VBLANK mengikuti waktu emulasi (564.480 siklus @60 Hz), bukan waktu nyata
         while (iVblankAcc >= 564480) { iVblankAcc -= 564480; iCpu->RaiseIrq(0); }
-        // Anggaran adaptif: sesuaikan jumlah instruksi per langkah agar waktu CPU ~22 ms dari 33 ms (sisanya untuk gambar/GL)
+        // Anggaran adaptif: sesuaikan jumlah instruksi per langkah agar waktu CPU ~27 ms dari 33 ms (sisanya untuk gambar/GL)
         TTime t1; t1.UniversalTime();
         TInt us = I64INT(t1.MicroSecondsFrom(t0).Int64());
         if (us < 1000) us = 1000;
-        TInt target = (TInt)(((TInt64)iBudget * 22000) / us);
+        TInt target = (TInt)(((TInt64)iBudget * 27000) / us);
         iBudget += (target - iBudget) / 4;
         if (iBudget < 40000) iBudget = 40000;
         if (iBudget > 1128960) iBudget = 1128960;      // 1.128.960 = kecepatan penuh PS1 pada 30 langkah/detik

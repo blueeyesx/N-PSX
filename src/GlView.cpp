@@ -46,7 +46,7 @@ CGlView::CGlView(CPsxAppUi& aUi)
     : iUi(aUi),
       iDisp(EGL_NO_DISPLAY), iSurf(EGL_NO_SURFACE), iCtx(EGL_NO_CONTEXT),
       iTexWall(0), iTexGame(0), iTimer(NULL),
-      iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse),
+      iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
       iSel(0), iScroll(0.0f), iCore(NULL), iLib(NULL), iText(NULL),
       iSlot(0), iMapSel(0), iMapWait(EFalse), iToastTicks(0),
       iTexW(512), iTexH(256), iDispW(320), iDispH(240)
@@ -294,6 +294,14 @@ TInt CGlView::Tick(TAny* aThis)
 
 void CGlView::DrawScene()
     {
+    if (iScreen == EScrGame)
+        {
+        // Jalankan emulasi dulu. Bila langkah ini tidak menghasilkan frame baru (lompat frame), lewati
+        // glClear + gambar + eglSwapBuffers sama sekali: layar tetap menampilkan frame terakhir (hemat besar, terutama GL software).
+        iPresented = EFalse;
+        iCore->RunFrame();
+        if (!iPresented && iToastTicks <= 0) return;
+        }
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
     const TSize sz = Size();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
@@ -433,13 +441,12 @@ void CGlView::DrawKeyMap()
 void CGlView::DrawGame()
     {
     const TSize sz = Size();
-    iCore->RunFrame();       // memanggil PresentFrame() lewat sink
     glBindTexture(GL_TEXTURE_2D, iTexGame); glColor4f(1,1,1,1);
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
 
 void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
-    { iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; UploadTexture565(iTexGame, aRgb565, aTexW, aTexH); }
+    { iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; UploadTexture565(iTexGame, aRgb565, aTexW, aTexH); iPresented = ETrue; }
 
 void CGlView::StartSelectedGame()
     {

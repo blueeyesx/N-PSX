@@ -320,6 +320,67 @@ static inline int CeilDiv(int n, int d)  { int q = n / d; if ((n % d != 0) && (n
 static const int kInterpBias = 0;                                 // hasil penyetelan: selisih terkecil terhadap interpolasi eksak
 // Segitiga: edge function bertahap (32-bit), rentang x per baris dihitung langsung, atribut (warna/UV) dengan gradien 16.16
 // -- tanpa pembagian 64-bit per piksel. Cakupan piksel sama dengan versi sebelumnya (aturan top-left).
+
+// ---------------- jalur cepat rasterizer (tanpa semi-transparan, tanpa cek mask, tanpa window tekstur) ----------------
+// Hasil piksel identik dengan jalur umum (Texel + Modulate + PixelFast); dipakai untuk kasus yang paling sering.
+struct TFastCtx { r_u16* vram; int texX, texY, cx, cy; r_u32 setMask; bool raw; };
+
+static inline int Fetch15(const TFastCtx& c, int row, int u) { return c.vram[row * 1024 + ((c.texX + u) & 1023)]; }
+
+template<int DEPTH> static inline r_u32 FastTexel(const TFastCtx& c, int u, int v)
+    {
+    const int row = (c.texY + v) & 511;
+    if (DEPTH == 2) return c.vram[row * 1024 + ((c.texX + u) & 1023)];
+    if (DEPTH == 0)
+        { r_u32 word = c.vram[row * 1024 + ((c.texX + (u >> 2)) & 1023)]; r_u32 idx = (word >> ((u & 3) * 4)) & 15; return c.vram[c.cy * 1024 + ((c.cx + (int)idx) & 1023)]; }
+    r_u32 word = c.vram[row * 1024 + ((c.texX + (u >> 1)) & 1023)]; r_u32 idx = (word >> ((u & 1) * 8)) & 255;
+    return c.vram[c.cy * 1024 + ((c.cx + (int)idx) & 1023)];
+    }
+
+static inline int Clamp255(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
+template<bool GOUR, bool TEX, int DEPTH>
+static void FastSpan(const TFastCtx& c, int y, int x0, int n, unsigned* cur, const int* gx, int fr, int fg, int fb)
+    {
+    r_u16* d = c.vram + y * 1024 + x0;
+    unsigned c0 = cur[0], c1 = cur[1], c2 = cur[2], c3 = cur[3], c4 = cur[4];
+    const unsigned g0 = (unsigned)gx[0], g1 = (unsigned)gx[1], g2 = (unsigned)gx[2], g3 = (unsigned)gx[3], g4 = (unsigned)gx[4];
+    const r_u32 flat = (r_u32)((Clamp255(fr) >> 3) | ((Clamp255(fg) >> 3) << 5) | ((Clamp255(fb) >> 3) << 10)) | c.setMask;
+    for (; n > 0; n--, d++)
+        {
+        int r = fr, g = fg, b = fb;
+        if (GOUR) { r = (int)c0 >> 16; g = (int)c1 >> 16; b = (int)c2 >> 16; }
+        if (TEX)
+            {
+            int u = (int)c3 >> 16, v = (int)c4 >> 16;
+            u = u < 0 ? 0 : (u > 255 ? 255 : u); v = v < 0 ? 0 : (v > 255 ? 255 : v);
+            r_u32 t = FastTexel<DEPTH>(c, u, v);
+            if (t != 0)
+                {
+                int tr = (t & 31) << 3, tg = ((t >> 5) & 31) << 3, tb = ((t >> 10) & 31) << 3;
+                if (!c.raw) { tr = (tr * r) >> 7; tg = (tg * g) >> 7; tb = (tb * b) >> 7; }
+                *d = (r_u16)((Clamp255(tr) >> 3) | ((Clamp255(tg) >> 3) << 5) | ((Clamp255(tb) >> 3) << 10) | c.setMask);
+                }
+            c3 += g3; c4 += g4;
+            }
+        else if (GOUR) *d = (r_u16)((Clamp255(r) >> 3) | ((Clamp255(g) >> 3) << 5) | ((Clamp255(b) >> 3) << 10) | c.setMask);
+        else *d = (r_u16)flat;
+        if (GOUR) { c0 += g0; c1 += g1; c2 += g2; }
+        }
+    }
+
+static void FastSpanDispatch(const TFastCtx& c, int depth, bool gour, bool tex, int y, int x0, int n, unsigned* cur, const int* gx, int fr, int fg, int fb)
+    {
+    if (!tex)
+        {
+        if (gour) FastSpan<true, false, 0>(c, y, x0, n, cur, gx, fr, fg, fb); else FastSpan<false, false, 0>(c, y, x0, n, cur, gx, fr, fg, fb);
+        return;
+        }
+    if (depth == 2) { if (gour) FastSpan<true, true, 2>(c, y, x0, n, cur, gx, fr, fg, fb); else FastSpan<false, true, 2>(c, y, x0, n, cur, gx, fr, fg, fb); }
+    else if (depth == 0) { if (gour) FastSpan<true, true, 0>(c, y, x0, n, cur, gx, fr, fg, fb); else FastSpan<false, true, 0>(c, y, x0, n, cur, gx, fr, fg, fb); }
+    else { if (gour) FastSpan<true, true, 1>(c, y, x0, n, cur, gx, fr, fg, fb); else FastSpan<false, true, 1>(c, y, x0, n, cur, gx, fr, fg, fb); }
+    }
+
 void CGpu::DrawTri(const V& a0, const V& b0, const V& c0, r_u32 cmd, r_u32 clut)
     {
     const bool tex = cmd & 4, gour = cmd & 0x10, semi = cmd & 2, raw = cmd & 1;
@@ -362,6 +423,9 @@ void CGpu::DrawTri(const V& a0, const V& b0, const V& c0, r_u32 cmd, r_u32 clut)
             }
         }
 
+    const bool fast = !iCheckMask && !semi && iWinMaskX == 0 && iWinMaskY == 0;
+    TFastCtx fctx; fctx.vram = iVram; fctx.texX = iTexX; fctx.texY = iTexY; fctx.cx = (int)(clut & 0x3F) * 16; fctx.cy = (int)((clut >> 6) & 0x1FF);
+    fctx.setMask = iSetMask ? 0x8000 : 0; fctx.raw = raw;
     for (int y = miny; y <= maxy; y++, wA += dyA, wB += dyB, wC += dyC)
         {
         // rentang x dalam baris: w_i + dx_i * t >= 0, t = x - minx
@@ -371,6 +435,14 @@ void CGpu::DrawTri(const V& a0, const V& b0, const V& c0, r_u32 cmd, r_u32 clut)
         if (dxC > 0) lo = lo > CeilDiv(-wC, dxC) ? lo : CeilDiv(-wC, dxC); else if (dxC < 0) { int t = FloorDiv(wC, -dxC); if (t < hi) hi = t; } else if (wC < 0) empty = true;
         if (empty || lo > hi) { for (int k = 0; k < nAttr; k++) base[k] += gy[k]; continue; }
 
+        if (fast)
+            {
+            unsigned cu[5] = { 0, 0, 0, 0, 0 };
+            for (int k = 0; k < nAttr; k++) cu[k] = (unsigned)(base[k] + (long long)gx[k] * lo);
+            FastSpanDispatch(fctx, iDepth, gour, tex, y, minx + lo, hi - lo + 1, cu, gx, flat[0], flat[1], flat[2]);
+            for (int k = 0; k < nAttr; k++) base[k] += gy[k];
+            continue;
+            }
         long long cur[5]; for (int k = 0; k < nAttr; k++) cur[k] = base[k] + (long long)gx[k] * lo;
         for (int x = minx + lo; x <= minx + hi; x++)
             {
@@ -391,6 +463,26 @@ void CGpu::DrawTri(const V& a0, const V& b0, const V& c0, r_u32 cmd, r_u32 clut)
     }
 
 // ---------------- persegi ----------------
+
+template<int DEPTH>
+static void FastRectTex(const TFastCtx& c, int x, int y, int xa, int xb, int ya, int yb, int u0, int v0, bool flipX, bool flipY, int cr, int cg, int cb)
+    {
+    for (int j = ya; j <= yb; j++)
+        {
+        const int jj = j - y; int v = (flipY ? (v0 - jj) : (v0 + jj)) & 255;
+        r_u16* d = c.vram + j * 1024 + xa;
+        for (int i = xa; i <= xb; i++, d++)
+            {
+            const int ii = i - x; int u = (flipX ? (u0 - ii) : (u0 + ii)) & 255;
+            r_u32 t = FastTexel<DEPTH>(c, u, v);
+            if (t == 0) continue;
+            int tr = (t & 31) << 3, tg = ((t >> 5) & 31) << 3, tb = ((t >> 10) & 31) << 3;
+            if (!c.raw) { tr = (tr * cr) >> 7; tg = (tg * cg) >> 7; tb = (tb * cb) >> 7; }
+            *d = (r_u16)((Clamp255(tr) >> 3) | ((Clamp255(tg) >> 3) << 5) | ((Clamp255(tb) >> 3) << 10) | c.setMask);
+            }
+        }
+    }
+
 void CGpu::DrawRect(r_u32 cmd)
     {
     const bool tex = cmd & 4, semi = cmd & 2, raw = cmd & 1; const int size = (cmd >> 3) & 3;
@@ -402,6 +494,24 @@ void CGpu::DrawRect(r_u32 cmd)
     int w, h;
     if (size == 0) { w = iFifo[idx] & 0x3FF; h = (iFifo[idx] >> 16) & 0x1FF; }
     else if (size == 1) { w = h = 1; } else if (size == 2) { w = h = 8; } else { w = h = 16; }
+    if (!iCheckMask && !semi && iWinMaskX == 0 && iWinMaskY == 0)
+        {
+        int xa = x > iAreaX1 ? x : iAreaX1, xb = (x + w - 1) < iAreaX2 ? (x + w - 1) : iAreaX2;
+        int ya = y > iAreaY1 ? y : iAreaY1, yb = (y + h - 1) < iAreaY2 ? (y + h - 1) : iAreaY2;
+        if (xa < 0) xa = 0; if (xb > 1023) xb = 1023; if (ya < 0) ya = 0; if (yb > 511) yb = 511;
+        if (xa > xb || ya > yb) return;
+        TFastCtx fc; fc.vram = iVram; fc.texX = iTexX; fc.texY = iTexY; fc.cx = (int)(clut & 0x3F) * 16; fc.cy = (int)((clut >> 6) & 0x1FF);
+        fc.setMask = iSetMask ? 0x8000 : 0; fc.raw = raw;
+        if (!tex)
+            {
+            const r_u16 col = (r_u16)((Clamp255(cr) >> 3) | ((Clamp255(cg) >> 3) << 5) | ((Clamp255(cb) >> 3) << 10) | fc.setMask);
+            for (int j = ya; j <= yb; j++) { r_u16* d = iVram + j * 1024 + xa; for (int i = xa; i <= xb; i++) *d++ = col; }
+            }
+        else if (iDepth == 2) FastRectTex<2>(fc, x, y, xa, xb, ya, yb, u0, v0, iFlipX, iFlipY, cr, cg, cb);
+        else if (iDepth == 0) FastRectTex<0>(fc, x, y, xa, xb, ya, yb, u0, v0, iFlipX, iFlipY, cr, cg, cb);
+        else FastRectTex<1>(fc, x, y, xa, xb, ya, yb, u0, v0, iFlipX, iFlipY, cr, cg, cb);
+        return;
+        }
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
             {
