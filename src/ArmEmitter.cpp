@@ -51,7 +51,7 @@ bool CArmEmitter::EmitData(unsigned aOpcode, unsigned aRd, unsigned aRn, unsigne
         (aOpcode != 10 && !ValidReg(aRd)) || aCond > KCondAL)
         { iGood = false; return false; }
     const TArmWord rd = (aOpcode == 10) ? 0 : (aRd << 12);
-    return Put((aCond<<28) | (aOpcode<<21) | 0x00000000u | (aRn<<16) | rd | aRm);
+    return Put((aCond<<28) | (aOpcode<<21) | (aOpcode == 10 ? 0x00100000u : 0u) | (aRn<<16) | rd | aRm);
     }
 
 bool CArmEmitter::EmitCmpReg(unsigned aRn, unsigned aRm, unsigned aCond)
@@ -69,7 +69,7 @@ bool CArmEmitter::EmitBranch(unsigned aCond, TArmSize& aPatchWord)
 
 bool CArmEmitter::PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord)
     {
-    if (!iGood || aPatchWord >= iUsed || aTargetWord >= iUsed) { iGood = false; return false; }
+    if (!iGood || aPatchWord >= iUsed || aTargetWord > iUsed) { iGood = false; return false; }
     const TArmWord old = iBuffer[aPatchWord];
     if ((old & 0x0E000000u) != 0x0A000000u) { iGood = false; return false; }
     const int offset = (int)aTargetWord - (int)aPatchWord - 2;
