@@ -1,0 +1,53 @@
+#include "../inc/ArmEmitter.h"
+#include <assert.h>
+#include <stdio.h>
+
+static TArmWord MipsSpecial(unsigned rs, unsigned rt, unsigned rd, unsigned sh, unsigned fn)
+    {
+    return (rs << 21) | (rt << 16) | (rd << 11) | (sh << 6) | fn;
+    }
+
+int main()
+    {
+    TArmWord code[16];
+    CArmEmitter e(code, 16);
+
+    // MOV r0,#1
+    assert(e.EmitMovImm(0, 1));
+    assert(e.Size() == 1 && code[0] == 0xE3A00001u);
+
+    // CMP r1,r2
+    e.Reset();
+    assert(e.EmitCmpReg(1, 2));
+    assert(e.Size() == 1 && code[0] == 0xE1510002u);
+
+    // Branch from word 0 to word 3: ARM PC is current+2, so imm24=1.
+    e.Reset();
+    TArmSize patch = 0;
+    assert(e.EmitBranch(CArmEmitter::KCondAL, patch));
+    assert(e.EmitMovImm(0, 0));
+    assert(e.EmitMovImm(0, 0));
+    assert(e.PatchBranch(patch, 3));
+    assert(code[0] == 0xEA000001u);
+
+    // MIPS SLLV: mask Rs to five bits, then use it as ARM register shift.
+    e.Reset();
+    assert(e.EmitMipsAlu(MipsSpecial(5, 6, 4, 0, 0x04), 4, 5, 6, 7));
+    assert(e.Size() == 2);
+    assert(code[0] == (0xE200001Fu | (7u << 12) | (5u << 16))); // AND r7,r5,#31
+    assert(code[1] == (0xE1A00000u | (4u << 12) | (7u << 8) | 0x10u | 6u));
+
+    // MIPS SRAV uses ARM ASR register form after the same five-bit mask.
+    e.Reset();
+    assert(e.EmitMipsAlu(MipsSpecial(5, 6, 4, 0, 0x07), 4, 5, 6, 7));
+    assert(e.Size() == 2);
+    assert((code[1] & 0x00000060u) == 0x00000040u); // ASR
+
+    // MIPS rd=$zero must not emit a write.
+    e.Reset();
+    assert(e.EmitMipsAlu(MipsSpecial(1, 2, 0, 0, 0x21), 0, 1, 2, 3));
+    assert(e.Size() == 0);
+
+    puts("ARM emitter tests passed");
+    return 0;
+    }
