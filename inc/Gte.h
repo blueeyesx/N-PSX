@@ -28,6 +28,7 @@ private:
     void  PushSxy(r_s32 aX, r_s32 aY);
     r_u32 Divide(r_u32 aH, r_u32 aSz3);
     void  Rtps(int aVec, int aSf, bool aLm);
+    void  RtpsPrepared(int aVec, int aSf, bool aLm, const TMat& aM, const r_s32* aT);
     void  Interp(r_s64 aT1, r_s64 aT2, r_s64 aT3, int aSf, bool aLm);
     void  LightStep1(int aVec, int aSf, bool aLm);
     void  LightStep2(int aSf, bool aLm);
