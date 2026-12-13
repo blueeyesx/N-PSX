@@ -65,6 +65,9 @@ void CPsxCore::ConstructL()
     LogCoreHeap(_L8("setelah objek GPU"));
     iCpu  = new (ELeave) CPsxBus;
     LogCoreHeap(_L8("setelah objek CPU bus"));
+    TBuf8<160> memDetail;
+    memDetail.Format(_L8("MEM: sizeof CPsxBus=%d; CPU arena=262144; SPU RAM=524288; SPU ring=65536"), (TInt)sizeof(CPsxBus));
+    TLog::Write(memDetail);
     iCpu->SetMemory(iRam, iBios);
     iCpu->SetGpu(iGpu);
     iCpu->Reset();
