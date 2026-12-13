@@ -180,7 +180,13 @@ r_u32 CGte::Divide(r_u32 h, r_u32 z)
 // ---------------- perintah ----------------
 void CGte::Rtps(int vi, int sf, bool lm)
     {
-    TMat m; GetMatrix(0, m); r_s32 v[3], t[3]; GetVector(vi, v); GetTrans(0, t);
+    TMat m; r_s32 t[3]; GetMatrix(0, m); GetTrans(0, t);
+    RtpsPrepared(vi, sf, lm, m, t);
+    }
+
+void CGte::RtpsPrepared(int vi, int sf, bool lm, const TMat& m, const r_s32* t)
+    {
+    r_s32 v[3]; GetVector(vi, v);
     const int sh = sf * 12;
     r_s64 acc[3];
     for (int i = 0; i < 3; i++)
@@ -260,7 +266,8 @@ void CGte::Execute(r_u32 cmd)
     switch (cmd & 0x3F)
         {
         case 0x01: Rtps(0, sf, lm); break;                                          // RTPS
-        case 0x30: Rtps(0, sf, lm); Rtps(1, sf, lm); Rtps(2, sf, lm); break;        // RTPT
+        case 0x30:                                                                   // RTPT
+            { TMat m; r_s32 t[3]; GetMatrix(0, m); GetTrans(0, t); RtpsPrepared(0, sf, lm, m, t); RtpsPrepared(1, sf, lm, m, t); RtpsPrepared(2, sf, lm, m, t); } break;
         case 0x06:                                                                   // NCLIP
             {
             r_s32 x0 = S16(d[12]), y0 = S16(d[12] >> 16), x1 = S16(d[13]), y1 = S16(d[13] >> 16), x2 = S16(d[14]), y2 = S16(d[14] >> 16);
