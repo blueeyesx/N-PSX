@@ -13,6 +13,16 @@ static const TInt KBiosBytes = 512 * 1024;
 static const TInt KVramBytes = 1024 * 512 * 2;
 static const TInt KInstrPerFrame = 120000;   // anggaran instruksi per frame (PS1 asli ~560.000); naikkan jika perangkat kuat
 
+// Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
+static void LogCoreHeap(const TDesC8& aStage)
+    {
+    TInt largest = 0;
+    TInt freeBytes = User::Available(largest);
+    TBuf8<128> msg;
+    msg.Format(_L8("HEAP: %S free=%d largest=%d"), &aStage, freeBytes, largest);
+    TLog::Write(msg);
+    }
+
 // Pembungkus RFile untuk CDisc (citra disc dibaca langsung dari kartu memori, tidak dimuat ke RAM)
 class CSymFileReader : public CBase, public IFileReader
     {
@@ -42,17 +52,26 @@ CPsxCore::CPsxCore(RFs& aFs, MPsxVideoSink& aSink) : iFs(aFs), iSink(aSink) {}
 
 void CPsxCore::ConstructL()
     {
+    LogCoreHeap(_L8("awal core"));
     iVram = (TUint16*)User::AllocL(KVramBytes);   Mem::FillZ(iVram, KVramBytes);
+    LogCoreHeap(_L8("setelah VRAM 1MB"));
     iRam  = (TUint8*) User::AllocL(KRamBytes);    Mem::FillZ(iRam,  KRamBytes);
+    LogCoreHeap(_L8("setelah RAM 2MB"));
     iBios = (TUint8*) User::AllocL(KBiosBytes);   Mem::FillZ(iBios, KBiosBytes);
+    LogCoreHeap(_L8("setelah BIOS 512KB"));
     iFrame = (TUint16*)User::AllocL(1024 * 512 * 2); Mem::FillZ(iFrame, 1024 * 512 * 2);
+    LogCoreHeap(_L8("setelah framebuffer 1MB"));
     iGpu  = new (ELeave) CGpu(iVram);
+    LogCoreHeap(_L8("setelah objek GPU"));
     iCpu  = new (ELeave) CPsxBus;
+    LogCoreHeap(_L8("setelah objek CPU bus"));
     iCpu->SetMemory(iRam, iBios);
     iCpu->SetGpu(iGpu);
     iCpu->Reset();
     LoadCards();
+    LogCoreHeap(_L8("setelah memory card"));
     TRAP_IGNORE(iAudio = CPsxAudio::NewL(iCpu->Spu()));   // bila gagal, emulator tetap jalan tanpa suara
+    LogCoreHeap(_L8("setelah audio"));
     }
 
 CPsxCore::~CPsxCore()
