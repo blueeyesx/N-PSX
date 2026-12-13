@@ -35,7 +35,10 @@ public:
     TInt iTopRow;
     TInt iMode;                                  // TViewMode
 private:
-    CGameLibrary(RFs& aFs) : iFs(aFs) {}
+    CGameLibrary(RFs& aFs) : iSel(0), iTopRow(0), iMode(0), iFs(aFs)
+        {
+        TLog::Write(_L8("LIB: constructor masuk"));
+        }
     TInt  LoadVariant(const TDesC& aName);
     void  SaveVariant(const TDesC& aName, TInt aVar);
     RFs& iFs;
