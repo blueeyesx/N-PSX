@@ -3,10 +3,28 @@
 
 CGameLibrary* CGameLibrary::NewL(RFs& aFs)
     {
-    CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
+    TLog::Write(_L8("LIB: NewL masuk"));
+    TAny* mem = User::AllocL(sizeof(CGameLibrary));
+    TLog::Write(_L8("LIB: memori dialokasikan"));
+    Mem::FillZ(mem, sizeof(CGameLibrary));
+    CGameLibrary* lib = new (mem) CGameLibrary(aFs);
+    TLog::Write(_L8("LIB: konstruktor selesai"));
     return lib;
     }
-CGameLibrary::~CGameLibrary() { iGames.Close(); }
+CGameLibrary::~CGameLibrary() { User::Free(iItems); }
+
+void CGameLibrary::AppendL(const TGameEntry& aE)
+    {
+    if (iCount >= iCap)
+        {
+        TInt ncap = iCap ? iCap * 2 : 16;
+        TGameEntry* n = (TGameEntry*)User::ReAlloc(iItems, ncap * sizeof(TGameEntry));
+        if (!n) User::Leave(KErrNoMemory);
+        iItems = n; iCap = ncap;
+        }
+    Mem::Copy(&iItems[iCount], &aE, sizeof(TGameEntry));
+    iCount++;
+    }
 
 static TBool HasCue(CDir* aDir, const TDesC& aBase)
     {
@@ -31,7 +49,7 @@ void CGameLibrary::SaveVariant(const TDesC& aName, TInt aVar)
 
 void CGameLibrary::ScanL()
     {
-    iGames.Reset(); iSel = 0; iTopRow = 0;
+    iCount = 0; iSel = 0; iTopRow = 0;
     CDir* dir = NULL;
     if (iFs.GetDir(PsxDir(EDirGames), KEntryAttNormal, ESortByName, dir) != KErrNone || !dir) return;
     CleanupStack::PushL(dir);
@@ -61,15 +79,15 @@ void CGameLibrary::ScanL()
             if (BaflUtils::FileExists(iFs, sp)) g.iStates++;
             }
         g.iCoverTex = 0; g.iCoverTried = EFalse; g.iCoverVar = LoadVariant(g.iName);
-        iGames.AppendL(g);
+        AppendL(g);
         }
     CleanupStack::PopAndDestroy(dir);
     }
 
 void CGameLibrary::Move(TInt aDelta)
     {
-    if (!iGames.Count()) return;
-    iSel = Max(0, Min(iGames.Count() - 1, iSel + aDelta));
+    if (!iCount) return;
+    iSel = Max(0, Min(iCount - 1, iSel + aDelta));
     }
 
 void CGameLibrary::EnsureVisible(TInt aCols, TInt aVisRows)
