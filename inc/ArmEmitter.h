@@ -24,7 +24,8 @@ public:
     bool EmitCmpReg(unsigned aRn, unsigned aRm, unsigned aCond=KCondAL);
     // Emit a supported MIPS-I SPECIAL ALU instruction. Host registers must be r0-r12;
     // caller owns guest-register mapping and guarantees the mapped $zero register is zero.
-    bool EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost);
+    // aTempHost is a scratch register for variable shifts and must not alias aRtHost.
+    bool EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost, unsigned aTempHost);
     bool EmitBranch(unsigned aCond, TArmSize& aPatchWord);
     bool PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord);
 private:
