@@ -154,8 +154,20 @@ jobs:
           cp -v "$EXE" "$GITHUB_WORKSPACE/output/NPSX.exe"
           ls -lh "$GITHUB_WORKSPACE/output/NPSX.exe"
 
+      - name: Install Wine (makesis/makekeys/signsis are Windows .exe wrappers)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends wine wine32:i386 xvfb
+          wine --version
+          export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
+          xvfb-run -a wineboot --init
+          wineserver -w
+
       - name: Package SIS and self-sign SISX
         shell: bash
+        env:
+          WINEDEBUG: "-all"
+          WINEDLLOVERRIDES: "mscoree,mshtml="
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
