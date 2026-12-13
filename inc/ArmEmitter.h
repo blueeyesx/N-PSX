@@ -22,6 +22,9 @@ public:
     bool EmitMovReg(unsigned aRd, unsigned aRm, unsigned aCond=KCondAL);
     bool EmitData(unsigned aOpcode, unsigned aRd, unsigned aRn, unsigned aRm, unsigned aCond=KCondAL);
     bool EmitCmpReg(unsigned aRn, unsigned aRm, unsigned aCond=KCondAL);
+    // Emit a supported MIPS-I SPECIAL ALU instruction. Host registers must be r0-r12;
+    // caller owns guest-register mapping and guarantees the mapped $zero register is zero.
+    bool EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost);
     bool EmitBranch(unsigned aCond, TArmSize& aPatchWord);
     bool PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord);
 private:
