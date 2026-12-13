@@ -14,7 +14,7 @@ HEADER
 TARGETPATH      resource\apps
 END
 START RESOURCE  NPSX_reg.rss
-TARGETPATH      private\10003a3f\apps
+TARGETPATH      private\10003a3f\import\apps
 END
 
 USERINCLUDE     ..\inc
