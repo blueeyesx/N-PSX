@@ -3,6 +3,8 @@ TARGETTYPE      exe
 UID             0x100039CE 0xE0A1B2C3
 SECUREID        0xE0A1B2C3
 EPOCSTACKSIZE   0x10000
+ALWAYS_BUILD_AS_ARM
+OPTION          GCCE -O3 -fomit-frame-pointer
 EPOCHEAPSIZE    0x100000 0x1000000
 CAPABILITY      LocalServices NetworkServices ReadUserData WriteUserData UserEnvironment
 
