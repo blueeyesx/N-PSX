@@ -51,6 +51,16 @@ int main()
     // JR is not an ALU operation and must not be accepted just because rd is zero.
     assert(!e.EmitMipsAlu(MipsSpecial(1, 0, 0, 0, 0x08), 0, 1, 0, 3));
 
+    // SLT uses signed LT condition; SLTU uses unsigned CC condition.
+    e.Reset();
+    assert(e.EmitMipsAlu(MipsSpecial(1, 2, 3, 0, 0x2A), 3, 1, 2, 4));
+    assert(e.Size() == 3);
+    assert((code[2] >> 28) == CArmEmitter::KCondLT);
+    e.Reset();
+    assert(e.EmitMipsAlu(MipsSpecial(1, 2, 3, 0, 0x2B), 3, 1, 2, 4));
+    assert(e.Size() == 3);
+    assert((code[2] >> 28) == CArmEmitter::KCondCC);
+
     puts("ARM emitter tests passed");
     return 0;
     }
