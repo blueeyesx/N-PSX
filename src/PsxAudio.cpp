@@ -29,8 +29,11 @@ void CPsxAudio::Submit(TInt aIdx)
     TBuf8<4096>& b = iBuf[aIdx];
     b.SetLength(KFrames * 4);
     TInt16* p = (TInt16*)b.Ptr();
-    TInt got = iMuted ? 0 : iSpu.ReadSamples((r_s16*)p, KFrames);
-    for (TInt i = got * 2; i < KFrames * 2; i++) p[i] = 0;              // kekurangan sampel diisi senyap
+    // Semua-atau-tidak: bila SPU belum menghasilkan satu blok penuh (emulasi lebih lambat dari waktu nyata),
+    // kirim senyap penuh dan biarkan sampel menumpuk. Ini menghindari bunyi "kresek" dari blok setengah terisi.
+    TInt got = 0;
+    if (!iMuted && iSpu.Buffered() >= KFrames) got = iSpu.ReadSamples((r_s16*)p, KFrames);
+    for (TInt i = got * 2; i < KFrames * 2; i++) p[i] = 0;
     TRAP_IGNORE(iStream->WriteL(b));
     }
 
