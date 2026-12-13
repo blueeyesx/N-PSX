@@ -16,7 +16,7 @@ struct TGameEntry
     TInt     iCoverVar;
     };
 
-class CGameLibrary : public CBase
+class CGameLibrary
     {
 public:
     static CGameLibrary* NewL(RFs& aFs);
