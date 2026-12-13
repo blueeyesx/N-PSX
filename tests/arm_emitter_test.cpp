@@ -7,6 +7,12 @@ static TArmWord MipsSpecial(unsigned rs, unsigned rt, unsigned rd, unsigned sh, 
     return (rs << 21) | (rt << 16) | (rd << 11) | (sh << 6) | fn;
     }
 
+static TArmWord Ror32(TArmWord value, unsigned shift)
+    {
+    shift &= 31;
+    return shift ? ((value >> shift) | (value << (32 - shift))) : value;
+    }
+
 int main()
     {
     TArmWord code[16];
@@ -15,6 +21,20 @@ int main()
     // MOV r0,#1
     assert(e.EmitMovImm(0, 1));
     assert(e.Size() == 1 && code[0] == 0xE3A00001u);
+
+    // An arbitrary 32-bit constant is reconstructed from ARM rotated immediates.
+    e.Reset();
+    assert(e.EmitMovImm(8, 0x12345678u));
+    assert(e.Size() > 1);
+    TArmWord rebuilt = 0;
+    for (TArmSize i=1; i<e.Size(); ++i)
+        {
+        assert((code[i] & 0x0FE00000u) == 0x03800000u); // ORR immediate
+        assert(((code[i] >> 16) & 15u) == 8u);
+        assert(((code[i] >> 12) & 15u) == 8u);
+        rebuilt |= Ror32(code[i] & 0xFFu, ((code[i] >> 8) & 15u) * 2u);
+        }
+    assert(rebuilt == 0x12345678u);
 
     // CMP r1,r2
     e.Reset();
