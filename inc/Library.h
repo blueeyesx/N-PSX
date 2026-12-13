@@ -16,14 +16,14 @@ struct TGameEntry
     TInt     iCoverVar;
     };
 
-class CGameLibrary
+class CGameLibrary : public CBase
     {
 public:
     static CGameLibrary* NewL(RFs& aFs);
     ~CGameLibrary();
     void ScanL();
-    TInt Count() const { return iGames.Count(); }
-    TGameEntry& At(TInt aIdx) { return iGames[aIdx]; }
+    TInt Count() const { return iCount; }
+    TGameEntry& At(TInt aIdx) { return iItems[aIdx]; }
     void Move(TInt aDelta);
     void EnsureVisible(TInt aCols, TInt aVisRows);
     void GridDims(TInt aMode, TBool aLandscape, TInt& aCols, TInt& aRows) const;
@@ -35,21 +35,12 @@ public:
     TInt iTopRow;
     TInt iMode;
 private:
-    CGameLibrary(RFs& aFs) : iFs(aFs)
-        {
-        TLog::Write(_L8("LIB: constructor body masuk"));
-        iSel = 0;
-        TLog::Write(_L8("LIB: iSel siap"));
-        iTopRow = 0;
-        TLog::Write(_L8("LIB: iTopRow siap"));
-        iMode = 0;
-        TLog::Write(_L8("LIB: iMode siap"));
-        TLog::Write(_L8("LIB: constructor body selesai"));
-        }
+    explicit CGameLibrary(RFs& aFs) : iSel(0), iTopRow(0), iMode(0), iFs(aFs), iItems(NULL), iCount(0), iCap(0) {}
+    void AppendL(const TGameEntry& aE);
     TInt  LoadVariant(const TDesC& aName);
     void  SaveVariant(const TDesC& aName, TInt aVar);
     RFs& iFs;
-    RArray<TGameEntry> iGames;
+    TGameEntry* iItems; TInt iCount; TInt iCap;
     };
 
 CFbsBitmap* LoadScaledL(RFs& aFs, const TDesC& aPath, const TSize& aSize);
