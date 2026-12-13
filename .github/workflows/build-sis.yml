@@ -139,6 +139,21 @@ jobs:
             if command -v "$t" >/dev/null 2>&1; then echo "OK   $t -> $(command -v "$t")"; else echo "MISS $t"; fi
           done
 
+      - name: Ensure app registration points to the app-info resource
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          # Tanpa localisable_resource_id, sistem membaca resource nomor 1
+          # (RSS_SIGNATURE) sehingga aplikasi tidak muncul di menu S60.
+          if ! grep -q 'localisable_resource_id' data/NPSX_reg.rss; then
+            echo "::warning::NPSX_reg.rss belum punya localisable_resource_id; ditambahkan otomatis."
+            sed -i '/localisable_resource_file/a\    localisable_resource_id = R_LOCALISABLE_APP_INFO;' data/NPSX_reg.rss
+          fi
+          echo "=== data/NPSX_reg.rss ==="; cat data/NPSX_reg.rss
+          grep -q 'localisable_resource_id = R_LOCALISABLE_APP_INFO' data/NPSX_reg.rss
+          echo "=== data/NPSX.rss (ringkas) ==="; grep -n 'RESOURCE\|icon_file\|r_localisable' data/NPSX.rss
+
       - name: Build N-PSX for S60 3rd FP1 (GCCE UREL)
         shell: bash
         run: |
@@ -185,6 +200,8 @@ jobs:
           test -s "$RSC" && test -s "$REG"
           cp "$RSC" "$STAGE/NPSX.rsc"
           cp "$REG" "$STAGE/NPSX_reg.rsc"
+          echo "=== NPSX_reg.rsc ($(stat -c%s "$REG") bytes) ==="; od -A d -t x1z "$REG" | head -20
+          echo "=== NPSX.rsc ($(stat -c%s "$RSC") bytes) ==="; od -A d -t x1z "$RSC" | head -30
           cp "$GITHUB_WORKSPACE/lang/en.txt" "$GITHUB_WORKSPACE/lang/id.txt" "$STAGE/"
 
           # 2) Ikon: SVG -> MIF. Jika mifconv gagal, SIS tetap dibuat tanpa ikon.
