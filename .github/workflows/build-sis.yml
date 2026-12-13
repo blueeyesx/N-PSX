@@ -193,6 +193,8 @@ jobs:
             ( cd "$GITHUB_WORKSPACE/icon" && mifconv "$STAGE/NPSX.mif" /c32 NPSX.svg ) \
               && test -s "$STAGE/NPSX.mif" && HAVE_MIF=1 || true
           fi
+          ls -l "$STAGE"/NPSX.mif 2>/dev/null || true
+          head -c 64 "$STAGE/NPSX.mif" 2>/dev/null | od -c | head -4 || true
           [ "$HAVE_MIF" = 1 ] && echo "Ikon MIF dibuat." || echo "::warning::mifconv gagal; paket dibuat tanpa ikon .mif"
 
           # 3) Tulis .pkg dari group/NPSX.pkg: ganti path sumber ke berkas stage.
@@ -215,14 +217,18 @@ jobs:
           cp -v NPSX.sis "$OUT/"
 
           # 5) Tanda tangan sendiri (self-signed)
-          # Format -dname berbeda antar versi makekeys; coba beberapa sampai berhasil.
-          for DN in "CN=NPSX,OU=Dev,O=Dev,C=ID" "CN=NPSX" "CN=NPSX OU=Dev O=Dev C=ID"; do
+          # makekeys memakai atribut Symbian (CN, OU, OR, CO, EM), dipisah spasi.
+          # Penandatanganan tidak wajib: NPSX.sis tanpa tanda tangan sudah ada di output.
+          for DN in "CN=NPSX OR=Dev CO=ID" "CN=NPSX OU=Dev OR=Dev CO=ID EM=dev@example.com" "CN=NPSX OU=Dev OR=Dev CO=ID"; do
             rm -f npsx.key npsx.cer
             echo "makekeys dname: $DN"
             makekeys -cert -password symbian -len 2048 -dname "$DN" npsx.key npsx.cer || true
             [ -s npsx.cer ] && [ -s npsx.key ] && break
           done
-          test -s npsx.cer && test -s npsx.key || { echo "::error::makekeys gagal membuat sertifikat."; exit 1; }
+          if [ ! -s npsx.cer ] || [ ! -s npsx.key ]; then
+            echo "::warning::makekeys gagal; NPSX.sis (tanpa tanda tangan) tetap tersedia di output."
+            ls -lh "$OUT"; exit 0
+          fi
           signsis NPSX.sis NPSX.sisx npsx.cer npsx.key symbian
           test -s NPSX.sisx
           cp -v NPSX.sisx "$OUT/"
