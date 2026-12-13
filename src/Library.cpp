@@ -4,6 +4,9 @@
 CGameLibrary* CGameLibrary::NewL(RFs& aFs)
     {
     TLog::Write(_L8("LIB: sebelum alokasi objek"));
+    TBuf8<96> mem;
+    mem.Format(_L8("LIB: heap tersedia %d, ukuran objek %d"), User::Available(), (TInt)sizeof(CGameLibrary));
+    TLog::Write(mem);
     CGameLibrary* lib = new (ELeave) CGameLibrary(aFs);
     TLog::Write(_L8("LIB: objek berhasil dialokasikan"));
     return lib;
