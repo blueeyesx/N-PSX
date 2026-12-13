@@ -260,16 +260,26 @@ void CPsxCore::RunFrame()
         // Berbasis waktu nyata: jalankan CPU dalam potongan ~1 ms sampai jatah waktu (KStepTargetUs) habis atau kecepatan penuh PS1 tercapai.
         // (Dulu: anggaran instruksi adaptif yang bereaksi lambat dan hanya memperhitungkan RunTimed, bukan biaya gambar/unggah GL.)
         TTime t0; t0.UniversalTime();
+        // Kredit instruksi = waktu nyata sejak langkah sebelumnya x 33,87 MHz. Langkah boleh berjalan beruntun tanpa menunggu timer 15,6 ms,
+        // tetapi emulasi tidak pernah lebih cepat dari PS1 asli.
+        TInt64 el = iHaveLast ? t0.MicroSecondsFrom(iLastStep).Int64() : TInt64(33000);
+        if (el > 100000) el = 100000;
+        if (el < 0) el = 0;
+        iLastStep = t0; iHaveLast = ETrue;
+        iCredit += el * 33868 / 1000;
+        if (iCredit > 2 * KStepCapInstr) iCredit = 2 * KStepCapInstr;
+        const TInt cap = (TInt)iCredit;
         TInt ran = 0, us = 0;
-        for (;;)
+        while (cap > 0)
             {
             const TInt n = (TInt)iCpu->RunTimed(KChunkInstr);   // CPU + waktu CD-ROM/SPU/timer
             ran += n; iVblankAcc += n;                           // VBLANK mengikuti waktu emulasi (564.480 siklus @60 Hz), bukan waktu nyata
             while (iVblankAcc >= 564480) { iVblankAcc -= 564480; iCpu->RaiseIrq(0); }
-            if (ran >= KStepCapInstr) break;
+            if (ran >= cap) break;
             TTime t1; t1.UniversalTime(); us = I64INT(t1.MicroSecondsFrom(t0).Int64());
             if (us >= KStepTargetUs) break;
             }
+        iCredit -= ran; if (iCredit < 0) iCredit = 0;
         iBudget = ran; iStatInstr += ran; iStatRunUs += us;
         if (++iLogTick >= 150)
             {
@@ -302,8 +312,10 @@ void CPsxCore::RunFrame()
     // Konversi + unggah tekstur GL adalah bagian paling mahal (puluhan ms di N95). Lewati bila tidak ada gambar/transfer yang menyentuh area tampil.
     const TBool changed = CGpu::TakeDirty();
     if (!changed && !iForcePresent) return;
-    iForcePresent = EFalse;
     TTime p0; p0.UniversalTime();
+    // Unggah tekstur masih 35-95 ms di N95: batasi maksimal ~10 kali/detik (perubahan tetap tercatat dan ditampilkan nanti)
+    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirty(); return; }
+    iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
     iGpu->Convert(iFrame, w);                         // area tampil VRAM -> RGB565 RAPAT (stride = lebar); hanya w x h piksel yang diunggah

@@ -6,7 +6,7 @@
 static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
     "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
-static const TInt KFrameUs = 1000000/30;   // target 30 FPS
+static const TInt KFrameUs = 1000;          // timer Symbian berdetak ~15,6 ms: periode kecil = langkah beruntun; kecepatan dibatasi kredit waktu di Core
 static const TInt KCoverTex = 128;         // tekstur cover 128x128 (RGB565)
 static const TInt KWallTex  = 256;
 
@@ -101,7 +101,7 @@ void CGlView::ConstructL(const TRect& aRect)
     SetWallpaper(iUi.Cfg().iWallpaper);
     TLog::Write(_L8("VIEW: wallpaper selesai"));
     TLog::Write(_L8("VIEW: sebelum timer"));
-    iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
+    iTimer = CPeriodic::NewL(CActive::EPriorityLow);
     iTimer->Start(0, KFrameUs, TCallBack(Tick, this));
     TLog::Write(_L8("VIEW: timer berjalan"));
     }
@@ -306,7 +306,13 @@ void CGlView::DrawScene()
         iCore->RunFrame();
         if (!iPresented && iToastTicks <= 0) return;
         }
-    else iPrevScreen = iScreen;
+    else
+        {
+        iPrevScreen = iScreen;
+        static TUint lastDraw = 0; const TUint now = User::NTickCount();    // menu/pustaka: batasi ~30 gambar/detik
+        if (now - lastDraw < 30) return;
+        lastDraw = now;
+        }
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
     const TSize sz = Size();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
