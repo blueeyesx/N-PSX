@@ -70,7 +70,15 @@ void CGlView::ConstructL(const TRect& aRect)
     iCore->LoadBios(PsxBiosFile());
 
     TLog::Write(_L8("VIEW: sebelum library create"));
-    iLib = CGameLibrary::NewL(iUi.Fs());
+    TInt libErr = KErrNone;
+    TRAP(libErr, iLib = CGameLibrary::NewL(iUi.Fs()));
+    if (libErr != KErrNone)
+        {
+        TBuf8<64> msg;
+        msg.Format(_L8("VIEW: library create gagal %d"), libErr);
+        TLog::Write(msg);
+        User::Leave(libErr);
+        }
     TLog::Write(_L8("VIEW: library object dibuat"));
     iLib->iMode = iUi.Cfg().iViewMode;
     TLog::Write(_L8("VIEW: sebelum scan ROM"));
