@@ -12,6 +12,7 @@ on:
       - "data/**"
       - "lang/**"
       - "icon/**"
+      - "tests/**"
 
 permissions:
   contents: read
@@ -31,6 +32,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential git perl flex bison zlib1g-dev unzip curl unshield \
             libc6:i386 zlib1g:i386 libstdc++6:i386 libgcc-s1:i386 ca-certificates python3
+
+      - name: Test ARM emitter encodings on host
+        run: |
+          set -euo pipefail
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinc \
+            src/ArmEmitter.cpp tests/arm_emitter_test.cpp \
+            -o "$RUNNER_TEMP/arm-emitter-test"
+          "$RUNNER_TEMP/arm-emitter-test"
 
       - name: Install GnuPoc S60v3 toolchain
         run: |
