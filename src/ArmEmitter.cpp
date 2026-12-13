@@ -86,6 +86,15 @@ bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost
     // r13-r15 are reserved for stack, link and program counter by the generated-code ABI.
     if (aRdHost > 12 || aRsHost > 12 || aRtHost > 12 || aTempHost > 12)
         { iGood = false; return false; }
+    // Accept only operations this helper actually translates. In particular, do not
+    // swallow control-flow instructions such as JR merely because their rd field is zero.
+    switch (funct)
+        {
+        case 0x21: case 0x23: case 0x24: case 0x25: case 0x26: case 0x27:
+        case 0x2A: case 0x2B: case 0x00: case 0x02: case 0x03:
+        case 0x04: case 0x06: case 0x07: break;
+        default: return false;
+        }
     // MIPS register zero is supplied by the caller as a permanently zero host register.
     if (((aMips >> 11) & 31) == 0) return true;
     switch (funct)
