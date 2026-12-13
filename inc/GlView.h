@@ -22,6 +22,7 @@ public:
     void ReloadStorage();                           // setelah drive/folder berubah
     void CycleViewMode();
     void ReleaseKeys();
+    void ForcePresent() { if (iCore) iCore->ForcePresent(); }   // gambar ulang layar game pada langkah berikutnya (kembali dari background, dst.)
     void DoScreenshot();                            // simpan layar game sebagai PNG + tampilkan pesan                             // lepas semua tombol yang tertahan (mis. aplikasi kehilangan fokus)                           // daftar -> 2x2 -> 2x3 -> 3x3 -> 3x4
     void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH); // dari core
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType);
@@ -65,5 +66,7 @@ private:
     TInt iMapSel; TBool iMapWait;
     TBuf<80> iToast; TInt iToastTicks;              // pesan singkat di bawah layar
     TInt iTexW, iTexH, iDispW, iDispH;             // ukuran tekstur layar game & area tampil
+    TInt iGameTexW, iGameTexH;                     // ukuran tekstur game yang sudah dialokasikan di GL (0 = belum); selanjutnya hanya sub-gambar yang diunggah
+    TScreen iPrevScreen;                           // layar pada langkah sebelumnya (deteksi masuk ke layar game)
     };
 #endif

@@ -75,7 +75,7 @@ private:
 class MPsxVideoSink
     {
 public:
-    // aRgb565: bingkai RGB565 selebar aTexW; area tampil aDispW x aDispH di pojok kiri-atas
+    // aRgb565: bingkai RGB565 RAPAT (stride = aDispW, tinggi aDispH); aTexW x aTexH = ukuran tekstur GL yang dialokasikan (sub-gambar diunggah ke pojok kiri-atas)
     virtual void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH) = 0;
     };
 
@@ -97,6 +97,7 @@ public:
     TInt  TakeScreenshot(TDes& aOutName);   // simpan layar saat ini sebagai PNG di <drive>:\PSX\screenshots\ ; aOutName = nama berkas
     CPsxBus* Cpu() { return iCpu; }
     void SetCpuMode(TInt aMode);            // ECpuInterp = interpreter murni; ECpuBlocks (dan ECpuDynarec sementara) = cache blok. Aman diganti kapan saja
+    void ForcePresent() { iForcePresent = ETrue; }   // wajib tampil ulang pada langkah berikutnya (ganti layar, pesan toast selesai, dst.)
     void SetFrameSkip(TInt aSkip) { iFrameSkip = aSkip < 0 ? 0 : aSkip; }   // tampilkan 1 dari (aSkip+1) langkah; emulasi tetap jalan penuh
 private:
     CPsxCore(RFs& aFs, MPsxVideoSink& aSink);
@@ -120,7 +121,13 @@ private:
     CDisc*   iDisc;
     TInt     iVblankAcc;      // siklus sejak VBLANK terakhir
     TInt     iFrameSkip, iFrameCount;
-    TInt     iBudget, iLogTick;   // anggaran instruksi per langkah (adaptif), penghitung log
+    TInt     iBudget, iLogTick;   // iBudget: instruksi yang benar-benar dijalankan pada langkah terakhir; iLogTick: penghitung log
+    TBool    iForcePresent;       // paksa unggah layar walau tidak ada perubahan
+    // statistik diagnosis (dirata-ratakan lalu ditulis ke log tiap 150 langkah)
+    TInt     iStatInstr, iStatPresents, iStatPresentUs;
+    TInt64   iStatRunUs;
+    TUint    iStatPix0, iStatTri0, iStatRect0, iStatXfer0, iStatBlk0, iStatBlkInstr0, iStatFb0, iStatIdle0, iStatSec0, iStatReads0;
+    TInt64   iStatReadUs0;
     TInt     iCardTimer;      // tunda penyimpanan beberapa langkah setelah tulis terakhir
     TUint16  iPad[2];
     RArray<TUint32> iCheatAddr;
