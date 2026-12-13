@@ -77,3 +77,44 @@ bool CArmEmitter::PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord)
     iBuffer[aPatchWord] = (old & 0xFF000000u) | ((TArmWord)offset & 0x00FFFFFFu);
     return true;
     }
+
+bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost)
+    {
+    const unsigned funct = aMips & 63;
+    const unsigned sh = (aMips >> 6) & 31;
+    // r13-r15 are reserved for stack, link and program counter by the generated-code ABI.
+    if (aRdHost > 12 || aRsHost > 12 || aRtHost > 12)
+        { iGood = false; return false; }
+    // MIPS register zero is supplied by the caller as a permanently zero host register.
+    if (((aMips >> 11) & 31) == 0) return true;
+    switch (funct)
+        {
+        case 0x21: return EmitData(4, aRdHost, aRsHost, aRtHost); // ADDU
+        case 0x23: return EmitData(2, aRdHost, aRsHost, aRtHost); // SUBU
+        case 0x24: return EmitData(0, aRdHost, aRsHost, aRtHost); // AND
+        case 0x25: return EmitData(12, aRdHost, aRsHost, aRtHost); // OR
+        case 0x26: return EmitData(1, aRdHost, aRsHost, aRtHost); // XOR
+        case 0x27: // NOR rd,rs,rt = MVN rd,(rs OR rt)
+            if (!Put(0xE1A00000u | (aRdHost << 12) | (aRsHost << 16) | aRtHost)) return false;
+            return Put(0xE1E00000u | (aRdHost << 12) | aRdHost);
+        case 0x00: // SLL rd,rt,sh
+        case 0x02: // SRL
+        case 0x03: // SRA
+            {
+            const unsigned type = (funct == 0x00) ? 0 : ((funct == 0x02) ? 1 : 2);
+            const TArmWord shift = (sh << 7) | (type << 5);
+            return Put(0xE1A00000u | (aRdHost << 12) | shift | aRtHost);
+            }
+        case 0x04: // SLLV
+        case 0x06: // SRLV
+        case 0x07: // SRAV
+            {
+            const unsigned type = (funct == 0x04) ? 0 : ((funct == 0x06) ? 1 : 2);
+            // ARM register-controlled shift: Rs in bits 11:8, bit 4 set.
+            const TArmWord operand = (aRsHost << 8) | 0x10u | (type << 5) | aRtHost;
+            return Put(0xE1A00000u | (aRdHost << 12) | operand);
+            }
+        default:
+            return false;
+        }
+    }
