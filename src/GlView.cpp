@@ -42,7 +42,15 @@ static void ModeLabel(TInt aMode, TDes& aOut)
 CGlView* CGlView::NewL(const TRect& aRect, CPsxAppUi& aUi)
     { CGlView* s = new (ELeave) CGlView(aUi); CleanupStack::PushL(s); s->ConstructL(aRect); CleanupStack::Pop(); return s; }
 
-CGlView::CGlView(CPsxAppUi& aUi) : iUi(aUi), iEff(EOrientPortrait), iScreen(EScrMenu) {}
+CGlView::CGlView(CPsxAppUi& aUi)
+    : iUi(aUi),
+      iDisp(EGL_NO_DISPLAY), iSurf(EGL_NO_SURFACE), iCtx(EGL_NO_CONTEXT),
+      iTexWall(0), iTexGame(0), iTimer(NULL),
+      iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse),
+      iSel(0), iScroll(0.0f), iCore(NULL), iLib(NULL), iText(NULL),
+      iSlot(0), iMapSel(0), iMapWait(EFalse), iToastTicks(0),
+      iTexW(512), iTexH(256), iDispW(320), iDispH(240)
+    {}
 
 void CGlView::ConstructL(const TRect& aRect)
     {
@@ -51,8 +59,11 @@ void CGlView::ConstructL(const TRect& aRect)
     SetExtentToWholeScreen();
     SetRect(aRect);
     ActivateL();
+    TLog::Write(_L8("VIEW: mulai EGL"));
     InitEgl();
+    TLog::Write(_L8("VIEW: EGL selesai"));
     iCore = CPsxCore::NewL(iUi.Fs(), *this);
+    TLog::Write(_L8("VIEW: core siap"));
     InputLoad(iUi.Fs(), iKeys);
     iCore->SetFrameSkip(iUi.Cfg().iFrameSkip);
     iCore->SetCpuMode(iUi.Cfg().iCpuMode);
@@ -60,10 +71,13 @@ void CGlView::ConstructL(const TRect& aRect)
     iLib  = CGameLibrary::NewL(iUi.Fs());
     iLib->iMode = iUi.Cfg().iViewMode;
     iLib->ScanL();
+    TLog::Write(_L8("VIEW: library siap"));
     iText = CGlText::NewL();
+    TLog::Write(_L8("VIEW: text siap"));
     SetWallpaper(iUi.Cfg().iWallpaper);
     iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
     iTimer->Start(0, KFrameUs, TCallBack(Tick, this));
+    TLog::Write(_L8("VIEW: timer berjalan"));
     }
 
 CGlView::~CGlView()
@@ -83,28 +97,48 @@ void CGlView::SetupTex(GLuint aTex)
 void CGlView::InitEgl()
     {
     iDisp = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    eglInitialize(iDisp, NULL, NULL);
+    if (iDisp == EGL_NO_DISPLAY)
+        { TLog::Write(_L8("EGL: display gagal")); User::Leave(KErrNotSupported); }
+    if (!eglInitialize(iDisp, NULL, NULL))
+        { TLog::Write(_L8("EGL: initialize gagal")); User::Leave(KErrNotSupported); }
+
     // RGB565, framebuffer 16-bit, tanpa depth/stencil
     const EGLint attr[] = { EGL_RED_SIZE,5, EGL_GREEN_SIZE,6, EGL_BLUE_SIZE,5,
                             EGL_DEPTH_SIZE,0, EGL_STENCIL_SIZE,0,
                             EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE };
     EGLConfig cfg; EGLint n = 0;
-    eglChooseConfig(iDisp, attr, &cfg, 1, &n);
+    if (!eglChooseConfig(iDisp, attr, &cfg, 1, &n) || n < 1)
+        { TLog::Write(_L8("EGL: config RGB565 tidak tersedia")); User::Leave(KErrNotSupported); }
     iSurf = eglCreateWindowSurface(iDisp, cfg, (void*)&Window(), NULL);
-    iCtx  = eglCreateContext(iDisp, cfg, EGL_NO_CONTEXT, NULL);
-    eglMakeCurrent(iDisp, iSurf, iSurf, iCtx);
+    if (iSurf == EGL_NO_SURFACE)
+        { TLog::Write(_L8("EGL: window surface gagal")); User::Leave(KErrNotSupported); }
+    iCtx = eglCreateContext(iDisp, cfg, EGL_NO_CONTEXT, NULL);
+    if (iCtx == EGL_NO_CONTEXT)
+        { TLog::Write(_L8("EGL: context gagal")); User::Leave(KErrNotSupported); }
+    if (!eglMakeCurrent(iDisp, iSurf, iSurf, iCtx))
+        { TLog::Write(_L8("EGL: make current gagal")); User::Leave(KErrNotSupported); }
+
     eglSwapInterval(iDisp, 0);                 // VSync off jika tersedia
     glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_BLEND);
     glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST);
     glEnable(GL_TEXTURE_2D);
-    GLuint t[2]; glGenTextures(2, t); iTexWall = t[0]; iTexGame = t[1];
+    GLuint t[2] = { 0, 0 }; glGenTextures(2, t);
+    if (!t[0] || !t[1])
+        { TLog::Write(_L8("EGL: pembuatan tekstur gagal")); User::Leave(KErrNoMemory); }
+    iTexWall = t[0]; iTexGame = t[1];
     SetupTex(iTexWall); SetupTex(iTexGame);
+    TLog::Write(_L8("EGL: siap"));
     }
 
 void CGlView::DoneEgl()
     {
-    eglMakeCurrent(iDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    eglDestroyContext(iDisp, iCtx); eglDestroySurface(iDisp, iSurf); eglTerminate(iDisp);
+    if (iDisp == EGL_NO_DISPLAY) return;
+    if (iCtx != EGL_NO_CONTEXT || iSurf != EGL_NO_SURFACE)
+        eglMakeCurrent(iDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (iCtx != EGL_NO_CONTEXT) eglDestroyContext(iDisp, iCtx);
+    if (iSurf != EGL_NO_SURFACE) eglDestroySurface(iDisp, iSurf);
+    eglTerminate(iDisp);
+    iCtx = EGL_NO_CONTEXT; iSurf = EGL_NO_SURFACE; iDisp = EGL_NO_DISPLAY;
     }
 
 void CGlView::SetOrientation(TOrientMode aEff)
