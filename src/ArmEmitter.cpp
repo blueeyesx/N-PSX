@@ -95,6 +95,14 @@ bool CArmEmitter::EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost
         case 0x24: return EmitData(0, aRdHost, aRsHost, aRtHost); // AND
         case 0x25: return EmitData(12, aRdHost, aRsHost, aRtHost); // OR
         case 0x26: return EmitData(1, aRdHost, aRsHost, aRtHost); // XOR
+        case 0x2A: // SLT: signed comparison
+            if (!EmitCmpReg(aRsHost, aRtHost)) return false;
+            if (!EmitMovImm(aRdHost, 0)) return false;
+            return EmitMovImm(aRdHost, 1, KCondLT);
+        case 0x2B: // SLTU: unsigned comparison
+            if (!EmitCmpReg(aRsHost, aRtHost)) return false;
+            if (!EmitMovImm(aRdHost, 0)) return false;
+            return EmitMovImm(aRdHost, 1, KCondCC);
         case 0x27: // NOR rd,rs,rt = MVN rd,(rs OR rt)
             if (!EmitData(12, aRdHost, aRsHost, aRtHost)) return false;
             return Put(0xE1E00000u | (aRdHost << 12) | aRdHost);
