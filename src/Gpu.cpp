@@ -232,6 +232,21 @@ void CGpu::Execute()
 // ---------------- transfer VRAM ----------------
 void CGpu::XferWrite(r_u32 w)
     {
+    // Jalur umum dua piksel per kata: tanpa mask, tulis pasangan sekaligus
+    // bila keduanya berada pada baris VRAM yang sama dan tidak melewati tepi.
+    // Kondisi sempit ini menjaga perilaku wrap dan lebar ganjil tetap identik.
+    if (iXferIn && !iCheckMask && !iSetMask && iXcx + 1 < iXw)
+        {
+        const int x = (iXx + iXcx) & 1023, y = (iXy + iXcy) & 511;
+        if (x != 1023)
+            {
+            r_u16* d = iVram + y * 1024 + x;
+            d[0] = (r_u16)w; d[1] = (r_u16)(w >> 16);
+            iXcx += 2;
+            if (iXcx == iXw) { iXcx = 0; if (++iXcy == iXh) { iXferIn = false; MarkWrapped(iXx, iXy, iXw, iXh); } }
+            return;
+            }
+        }
     for (int k = 0; k < 2 && iXferIn; k++)
         {
         r_u16 px = (r_u16)(w >> (16 * k));
