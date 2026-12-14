@@ -354,7 +354,7 @@ void CPsxCore::RunFrame()
     if (!changed && !iForcePresent) return;
     TTime p0; p0.UniversalTime();
     // Batasi unggah maksimal ~10 kali/detik; pulihkan rectangle jika ditunda.
-    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000))
+    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(125000))
         { CGpu::MarkDirtyRect(dirtyX, dirtyY, dirtyW, dirtyH); return; }
     const TBool forceFull = iForcePresent;
     iForcePresent = EFalse; iLastPresent = p0;
