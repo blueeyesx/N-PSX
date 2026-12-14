@@ -241,12 +241,56 @@ static void CrossBlockBranchTest()
     printf("LULUS: branch antarblok dan delay slot setara pada Dynarec dan Block Cache\\n");
     }
 
+
+static void NativeRegisterJumpTest(bool link)
+    {
+    const unsigned code = 0x80010000u, target = code + 0x40;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Entry: JR/JALR ke target; delay slot menaikkan r9.
+    const unsigned jump = R(0, 8, 0, link ? 12 : 0, 0, link ? 9 : 8);
+    const unsigned entry[] = { jump, I(9, 9, 9, 1), 0, 0 };
+    // Target: naikkan r10, lalu kembali ke entry melalui J + delay slot.
+    const unsigned body[] = {
+        I(9, 10, 10, 1),
+        (2u << 26) | ((code >> 2) & 0x03FFFFFFu),
+        I(9, 11, 11, 1),
+        0
+    };
+    for (unsigned i = 0; i < 4; i++)
+        { Put32(ramA, code + i * 4, entry[i]); Put32(ramB, code + i * 4, entry[i]); }
+    for (unsigned i = 0; i < 4; i++)
+        { Put32(ramA, target + i * 4, body[i]); Put32(ramB, target + i * 4, body[i]); }
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.s.r[8] = b.s.r[8] = target;
+    a.SetPc(code); b.SetPc(code);
+    for (int i = 0; i < 12; i++)
+        {
+        a.Run(48); b.Run(48);
+        if (!SameState(a, b, link ? "native JALR" : "native JR"))
+            { printf("GAGAL: state JR/JALR berbeda\\n"); exit(1); }
+        }
+    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.s.r[9] == 0 || b.s.r[10] == 0 || b.s.r[11] == 0)
+        { printf("GAGAL: JR/JALR tidak mengeksekusi dua blok native\\n"); exit(1); }
+    if (link && b.s.r[12] != code + 8)
+        { printf("GAGAL: JALR link register salah: %08x\\n", b.s.r[12]); exit(1); }
+    printf("LULUS: native %s, target dinamis dan delay slot setara dengan interpreter\\n", link ? "JALR" : "JR");
+    }
+
+
 int main(int argc, char** argv)
     {
     const int programs = argc > 1 ? atoi(argv[1]) : 300;
     SelfModifyingCodeTest();
     NativeIrqBoundaryTest();
     CrossBlockBranchTest();
+    NativeRegisterJumpTest(false);
+    NativeRegisterJumpTest(true);
     CDynarec::THelpers h = { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u };
     int bad = 0; long totalInstr = 0, nativeInstr = 0, nativeBlocks = 0, compiled = 0;
     for (int p = 0; p < programs; p++)
