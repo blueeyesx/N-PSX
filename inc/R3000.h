@@ -50,11 +50,13 @@ public:
     void  SaveState(CStateWriter& aW) const;
     bool  LoadState(const CStateReader& aR);
     void  FlushBlocks();                                // buang semua blok (mis. setelah memuat state / mengganti RAM)
-    void  InvalidateRam(r_u32 aOff, r_u32 aLen);        // wajib dipanggil bila RAM berubah di luar CPU (DMA, cheat)
+    enum { KInvExternal = 0, KInvCpu = 1, KInvDma = 2, KInvCheat = 3 };
+    void  InvalidateRam(r_u32 aOff, r_u32 aLen, int aSource = KInvExternal);        // wajib dipanggil bila RAM berubah di luar CPU (DMA, cheat)
 
     TR3000State s;
     r_u64 iInstrTotal;
-    r_u32 iDbgBlocks, iDbgBlockInstr, iDbgFault, iDbgInval, iDbgStepFallback, iDbgFlush;   // statistik cache blok (diagnosis)
+    r_u32 iDbgBlocks, iDbgBlockInstr, iDbgFault, iDbgInval, iDbgStepFallback, iDbgFlush;
+    r_u32 iDbgInvCpu, iDbgInvDma, iDbgInvCheat, iDbgInvExternal, iDbgLastInvPage;   // statistik cache blok (diagnosis)
 
 protected:
     // Register I/O (GPU, SPU, DMA, timer, CD-ROM...). Ganti di kelas turunan saat perangkat keras sungguhan ditambahkan.
@@ -76,7 +78,7 @@ protected:
     TBlock* Lookup(r_u32 aPc);
     TBlock* Compile(r_u32 aPc);
     r_u32 ExecBlock(TBlock* aBlk);
-    void  InvalidatePage(r_u32 aPage);
+    void  InvalidatePage(r_u32 aPage, int aSource = KInvExternal);
     r_u32 MemRead(r_u32 aVirt, int aSize);
     void  MemWrite(r_u32 aVirt, r_u32 aVal, int aSize);
     r_u32 Fetch(r_u32 aPc);
@@ -125,13 +127,13 @@ protected:
 inline r_u32 CR3000::Ld32(r_u32 a) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000) return *(const r_u32*)(iRam + (p & KRamMask)); return MemRead(a, 4); }
 inline r_u32 CR3000::Ld16(r_u32 a) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000) return *(const r_u16*)(iRam + (p & KRamMask)); return MemRead(a, 2); }
 inline r_u32 CR3000::Ld8(r_u32 a)  { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000) return iRam[p & KRamMask]; return MemRead(a, 1); }
-inline void  CR3000::St32(r_u32 a, r_u32 v) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; *(r_u32*)(iRam + o) = v; if (CodeHit(o, 4)) InvalidatePage(o >> 12); return; } MemWrite(a, v, 4); }
-inline void  CR3000::St16(r_u32 a, r_u32 v) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; *(r_u16*)(iRam + o) = (r_u16)v; if (CodeHit(o, 2)) InvalidatePage(o >> 12); return; } MemWrite(a, v, 2); }
-inline void  CR3000::St8(r_u32 a, r_u32 v)  { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; iRam[o] = (r_u8)v; if (CodeHit(o, 1)) InvalidatePage(o >> 12); return; } MemWrite(a, v, 1); }
-inline void  CR3000::InvalidateRam(r_u32 aOff, r_u32 aLen)
+inline void  CR3000::St32(r_u32 a, r_u32 v) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; *(r_u32*)(iRam + o) = v; if (CodeHit(o, 4)) InvalidatePage(o >> 12, KInvCpu); return; } MemWrite(a, v, 4); }
+inline void  CR3000::St16(r_u32 a, r_u32 v) { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; *(r_u16*)(iRam + o) = (r_u16)v; if (CodeHit(o, 2)) InvalidatePage(o >> 12, KInvCpu); return; } MemWrite(a, v, 2); }
+inline void  CR3000::St8(r_u32 a, r_u32 v)  { r_u32 p = a & 0x1FFFFFFF; if (p < 0x00800000 && !(s.cop0[12] & 0x10000)) { r_u32 o = p & KRamMask; iRam[o] = (r_u8)v; if (CodeHit(o, 1)) InvalidatePage(o >> 12, KInvCpu); return; } MemWrite(a, v, 1); }
+inline void  CR3000::InvalidateRam(r_u32 aOff, r_u32 aLen, int aSource)
     {
     if (aLen == 0) return;
     r_u32 a = (aOff & KRamMask) >> 12, b = ((aOff + aLen - 1) & KRamMask) >> 12;
-    for (r_u32 pg = a;; pg = (pg + 1) & (KPages - 1)) { if (iPageHead[pg]) InvalidatePage(pg); if (pg == b) break; }
+    for (r_u32 pg = a;; pg = (pg + 1) & (KPages - 1)) { if (iPageHead[pg]) InvalidatePage(pg, aSource); if (pg == b) break; }
     }
 #endif
