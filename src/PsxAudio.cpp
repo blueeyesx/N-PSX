@@ -47,12 +47,19 @@ void CPsxAudio::Submit(TInt aIdx)
     TBuf8<4096>& b = iBuf[aIdx];
     b.SetLength(KFrames * 4);
     TInt16* p = (TInt16*)b.Ptr();
-    // Semua-atau-tidak: bila SPU belum menghasilkan satu blok penuh (emulasi lebih lambat dari waktu nyata),
-    // kirim senyap penuh dan biarkan sampel menumpuk. Ini menghindari bunyi "kresek" dari blok setengah terisi.
+    // Ambil semua sampel yang tersedia; jangan menunggu 1024 frame penuh.
+    // Pada emulasi yang lebih lambat dari waktu nyata, ambang penuh membuat sampel
+    // tertahan di ring buffer lalu sampel lama terbuang saat ring penuh.
     TInt got = 0;
-    if (!iMuted && iSpu.Buffered() >= KFrames) got = iSpu.ReadSamples((r_s16*)p, KFrames);
+    if (!iMuted) got = iSpu.ReadSamples((r_s16*)p, KFrames);
     for (TInt i = got * 2; i < KFrames * 2; i++) p[i] = 0;
-    TRAP_IGNORE(iStream->WriteL(b));
+    TRAPD(writeError, iStream->WriteL(b));
+    if (writeError != KErrNone)
+        {
+        TBuf8<64> msg;
+        msg.Format(_L8("AUDIO: WriteL err=%d got=%d"), writeError, got);
+        TLog::Write(msg);
+        }
     }
 
 void CPsxAudio::MaoscBufferCopied(TInt aError, const TDesC8& aBuffer)
