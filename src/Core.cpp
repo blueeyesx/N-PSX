@@ -290,7 +290,7 @@ void CPsxCore::RunFrame()
             TBuf8<200> m;
             m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
             TLog::Write(m);
-            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush);
+            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%u [CPU=%u DMA=%u cheat=%u ext=%u] pg=%u flush=%u"), blk, blk ? blkInstr / blk : 0, fb, c->iDbgInval, c->iDbgInvCpu, c->iDbgInvDma, c->iDbgInvCheat, c->iDbgInvExternal, c->iDbgLastInvPage, c->iDbgFlush);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
             const TUint sectorsNow = (TUint)c->Cd().iDbgSectors;
@@ -312,7 +312,7 @@ void CPsxCore::RunFrame()
             }
         }
     for (TInt i = 0; i < iCheatAddr.Count(); i++)     // cheat gaya GameShark 16-bit, ditulis ulang tiap frame
-        { *(TUint16*)(iRam + (iCheatAddr[i] & 0x1FFFFE)) = iCheatVal[i]; iCpu->InvalidateRam(iCheatAddr[i] & 0x1FFFFE, 2); }
+        { *(TUint16*)(iRam + (iCheatAddr[i] & 0x1FFFFE)) = iCheatVal[i]; iCpu->InvalidateRam(iCheatAddr[i] & 0x1FFFFE, 2, CR3000::KInvCheat); }
     if (iCpu->Card(0).Dirty() || iCpu->Card(1).Dirty()) { if (++iCardTimer >= 20) { iCardTimer = 0; SaveCards(); } } else iCardTimer = 0;   // simpan bila tidak ada tulis baru ~20 langkah
     if (iFrameSkip > 0 && (iFrameCount++ % (iFrameSkip + 1)) != 0) return;     // lewati konversi + unggah tekstur (mahal di ARM11)
     // Konversi + unggah tekstur GL adalah bagian paling mahal (puluhan ms di N95). Lewati bila tidak ada gambar/transfer yang menyentuh area tampil.
