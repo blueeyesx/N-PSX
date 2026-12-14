@@ -177,42 +177,43 @@ r_u32 CR3000::RunBlocks(r_u32 count)
     // flush/SMC; pointer lama tidak pernah disentuh setelah epoch berubah.
     while (done < count)
         {
-        if (iIrqCheck || s.inDelay || (s.pc & 3)) { previous = 0; StepInterp(); done++; continue; }
+        if (iIrqCheck || s.inDelay || (s.pc & 3))
+            { previous = 0; StepInterp(); done++; continue; }
         TBlock* b = 0;
         if (previous && previousEpoch == iLinkEpoch &&
             previous->linkEpoch == iLinkEpoch && previous->linkPc == s.pc && previous->linkTarget)
             { b = previous->linkTarget; iDbgLinkHits++; }
         else b = Lookup(s.pc);
-        if (!b || b->len == 0) { previous = 0; StepInterp(); done++; iDbgStepFallback++; continue; }
-        if (iBlockExact && done + b->len > count) { previous = 0; StepInterp(); done++; continue; }
+        if (!b || b->len == 0)
+            { previous = 0; StepInterp(); done++; iDbgStepFallback++; continue; }
+        if (iBlockExact && done + b->len > count)
+            { previous = 0; StepInterp(); done++; continue; }
         if (previous && previousEpoch == iLinkEpoch)
             { previous->linkPc = s.pc; previous->linkTarget = b; previous->linkEpoch = iLinkEpoch; }
         const r_u32 blockEpoch = iLinkEpoch;
         r_u32 e;
         if (iDyn && b->natState != 2)
             {
-            if (b->natState == 0 && ++b->hot >= 2)                                   // kompilasi native pada eksekusi ke-2
+            if (b->natState == 0 && ++b->hot >= 2)
                 {
                 const TOp* ops = (const TOp*)((const r_u8*)b + sizeof(TBlock));
                 b->native = iDyn->Compile(b, ops, b->len);
                 if (b->native) b->natState = 1;
-                else if (iDyn->iFull) { FlushBlocks(); continue; }                   // buffer kode penuh: buang semua, mulai lagi
-                else b->natState = 2;                                                // berisi instruksi COP/LWL dsb.: tetap lewat ExecBlock
+                else if (iDyn->iFull) { FlushBlocks(); continue; }
+                else b->natState = 2;
                 }
             }
         if (b->natState == 1 && s.ldReg == 0)
             { iCurPage = b->page; iSmc = false; e = RunNative(b->native); iCurPage = 0xFFFF; iDbgNativeBlocks++; iDbgNativeInstr += e; }
         else e = ExecBlock(b);
-        { done += e;
-          iDbgBlocks++; iDbgBlockInstr += e;
-          if (b->idleOk && iIdleSkip && !iBlockExact)
-              {
-              if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
-                  { if (IdleCheck(b) && done < count) { iDbgIdleSkips++; iDbgIdleInstr += count - done; done = count; } }   // lewati sisa irisan: keadaan identik
-              else if (iIdleBlk == b) IdleReset();
-              }
-        }
-        }
+        done += e;
+        iDbgBlocks++; iDbgBlockInstr += e;
+        if (b->idleOk && iIdleSkip && !iBlockExact)
+            {
+            if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
+                { if (IdleCheck(b) && done < count) { iDbgIdleSkips++; iDbgIdleInstr += count - done; done = count; } }
+            else if (iIdleBlk == b) IdleReset();
+            }
         if (iLinkEpoch == blockEpoch) { previous = b; previousEpoch = blockEpoch; }
         else { previous = 0; previousEpoch = 0; }
         }
