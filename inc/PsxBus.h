@@ -44,7 +44,7 @@ private:
     void  JoyTransfer(r_u8 aTx);
     void  JoyAdvance(r_u32 aCycles);
     r_u32 RamWord(r_u32 aAddr) const { return *(const r_u32*)(iRam + (aAddr & 0x1FFFFC)); }
-    void  SetRamWord(r_u32 aAddr, r_u32 aVal) { *(r_u32*)(iRam + (aAddr & 0x1FFFFC)) = aVal; InvalidateRam(aAddr & 0x1FFFFC, 4); }   // DMA ke RAM: buang blok kode yang tertimpa
+    void  SetRamWord(r_u32 aAddr, r_u32 aVal) { *(r_u32*)(iRam + (aAddr & 0x1FFFFC)) = aVal; InvalidateRam(aAddr & 0x1FFFFC, 4, KInvDma); }   // DMA ke RAM: buang blok kode yang tertimpa
     CGpu*  iGpu;
     CCdrom iCd;
     CSpu   iSpu;
