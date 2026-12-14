@@ -433,10 +433,16 @@ void CGlView::DrawLibrary()
         }
     // footer: info game terpilih
     SolidRect(0, H - ftr, W, ftr, 0, 0, 0, 0.8f);
-    { TBuf<64> l1, l2, l3; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
-      iText->Draw(l1, 4, H - ftr + 2,  ETrue,  1, 1, 1);
-      iText->Draw(l2, 4, H - ftr + 16, EFalse, 0.85f, 0.85f, 0.85f);
-      iText->Draw(l3, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+    { TBuf<64> l1, l2, l3, date, state; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
+      const TInt sep = l3.Find(_L("  -  "));
+      if (sep >= 0) { date.Copy(l3.Left(sep)); state.Copy(l3.Mid(sep + 5)); }
+      else date.Copy(l3);
+      iText->Draw(l1, 4, H - ftr + 2, ETrue, 1, 1, 1);
+      // Baris detail: tanggal di kiri, format/ukuran di kanan tanggal,
+      // lalu jumlah state digeser lebih ke kanan pada baris yang sama.
+      iText->Draw(date, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(l2, 112, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(state, 270, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
       iText->Draw(iUi.I18n().T(_L8("soft_view_mode")), 4, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
       iText->Draw(iUi.I18n().T(_L8("soft_menu")), W - 38, H - 15, EFalse, 0.9f, 0.9f, 1.0f); }
     // lepas cover di luar layar, muat satu cover per frame (hindari tersendat)
