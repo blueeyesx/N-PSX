@@ -631,7 +631,7 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
                                                 CheatsLoad(ui.Fs(), iCore->GameName(), a, v); iCore->SetCheats(a, v); a.Close(); v.Close(); }
             else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }
             else if (k == _L8("wallpaper"))   SetWallpaper(ui.Cfg().iWallpaper + 1);
-            else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 4));
+            else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 5));
             else if (k == _L8("language"))    { ui.CycleLanguage(); ShowToast(ui.Cfg().iLang == _L("id") ? _L("Bahasa: Indonesia") : _L("Language: English")); }
             else if (k == _L8("send_log"))    TLog::SendL();
             else if (k == _L8("exit"))        ui.HandleCommandL(ECmdExit);
