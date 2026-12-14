@@ -265,9 +265,9 @@ r_u32 CR3000::ExecBlock(TBlock* b)
             case OP_LH:  { r_u32 a = r[o->rs] + o->imm; if (a & 1) { s.cop0[8] = a; FAULT(4) } LOADRG(o->rt, SExt16(Ld16(a))); } break;
             case OP_LHU: { r_u32 a = r[o->rs] + o->imm; if (a & 1) { s.cop0[8] = a; FAULT(4) } LOADRG(o->rt, Ld16(a)); } break;
             case OP_LW:  { r_u32 a = r[o->rs] + o->imm; if (a & 3) { s.cop0[8] = a; FAULT(4) } LOADRG(o->rt, Ld32(a)); } break;
-            case OP_SB:  { r_u32 a = r[o->rs] + o->imm; St8(a, r[o->rt] & 0xFF); AFTER_STORE } break;
-            case OP_SH:  { r_u32 a = r[o->rs] + o->imm; if (a & 1) { s.cop0[8] = a; FAULT(5) } St16(a, r[o->rt] & 0xFFFF); AFTER_STORE } break;
-            case OP_SW:  { r_u32 a = r[o->rs] + o->imm; if (a & 3) { s.cop0[8] = a; FAULT(5) } St32(a, r[o->rt]); AFTER_STORE } break;
+            case OP_SB:  { r_u32 a = r[o->rs] + o->imm; iCurPc = pc; St8(a, r[o->rt] & 0xFF); AFTER_STORE } break;
+            case OP_SH:  { r_u32 a = r[o->rs] + o->imm; if (a & 1) { s.cop0[8] = a; FAULT(5) } iCurPc = pc; St16(a, r[o->rt] & 0xFFFF); AFTER_STORE } break;
+            case OP_SW:  { r_u32 a = r[o->rs] + o->imm; if (a & 3) { s.cop0[8] = a; FAULT(5) } iCurPc = pc; St32(a, r[o->rt]); AFTER_STORE } break;
             case OP_BEQ:  taken = r[o->rs] == r[o->rt]; target = pc + 4 + o->imm; break;
             case OP_BNE:  taken = r[o->rs] != r[o->rt]; target = pc + 4 + o->imm; break;
             case OP_BLEZ: taken = (r_s32)r[o->rs] <= 0; target = pc + 4 + o->imm; break;
