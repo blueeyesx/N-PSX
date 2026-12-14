@@ -4,7 +4,7 @@
 
 static inline r_u32 SignExt16(r_u32 v) { return (r_u32)(r_s32)(r_s16)(v & 0xFFFF); }
 
-CR3000::CR3000() : iInstrTotal(0), iDbgBlocks(0), iDbgBlockInstr(0), iDbgFault(0), iDbgInval(0), iDbgStepFallback(0), iDbgFlush(0), iRam(0), iBios(0), iCurPc(0), iCurBd(0), iLr(0), iLv(0), iGte(0), iIrqCheck(true), iUseBlocks(false), iBlockExact(false), iSmc(false), iFaulted(false), iCurPage(0xFFFF), iArena(new r_u8[KArenaBytes]), iArenaUsed(0), iIdleBlk(0), iSpinCnt(0), iSpinState(0), iDbgIdleSkips(0), iDbgIdleInstr(0), iIdleSkip(true)
+CR3000::CR3000() : iInstrTotal(0), iDbgBlocks(0), iDbgBlockInstr(0), iDbgFault(0), iDbgInval(0), iDbgStepFallback(0), iDbgFlush(0), iDbgInvCpu(0), iDbgInvDma(0), iDbgInvCheat(0), iDbgInvExternal(0), iDbgLastInvPage(0xFFFFFFFFu), iRam(0), iBios(0), iCurPc(0), iCurBd(0), iLr(0), iLv(0), iGte(0), iIrqCheck(true), iUseBlocks(false), iBlockExact(false), iSmc(false), iFaulted(false), iCurPage(0xFFFF), iArena(new r_u8[KArenaBytes]), iArenaUsed(0), iIdleBlk(0), iSpinCnt(0), iSpinState(0), iDbgIdleSkips(0), iDbgIdleInstr(0), iIdleSkip(true)
     {
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
@@ -55,7 +55,7 @@ void CR3000::MemWrite(r_u32 a, r_u32 v, int size)
     if (size == 4) *(r_u32*)q = v;
     else if (size == 2) *(r_u16*)q = (r_u16)v;
     else *q = (r_u8)v;
-    if (p < 0x00800000 && CodeHit(p & KRamMask, (r_u32)size)) InvalidatePage((p & KRamMask) >> 12);        // kode di halaman ini berubah
+    if (p < 0x00800000 && CodeHit(p & KRamMask, (r_u32)size)) InvalidatePage((p & KRamMask) >> 12, KInvCpu);        // kode di halaman ini berubah
     }
 
 inline r_u32 CR3000::Fetch(r_u32 pc)
