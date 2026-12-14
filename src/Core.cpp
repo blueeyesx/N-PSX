@@ -18,7 +18,8 @@ static const TInt KChunkInstr   = 4096;      // jarak pemeriksaan jam (~1 ms) da
 
 // penghitung kerja GPU (Gpu.cpp), hanya untuk log diagnosis
 extern unsigned gDbgPix, gDbgTri, gDbgRect, gDbgXfer;
-extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[6]; extern r_u32 gProfSlices;
+extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[7]; extern r_u32 gProfSlices;
+extern unsigned gViewUploadUs, gViewSwapUs, gViewUploadBytes, gViewUploadRows, gViewUploadCalls;
 static r_u32 ProfClock() { TTime t; t.UniversalTime(); return I64LOW(t.Int64()); }
 
 // Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
@@ -320,21 +321,25 @@ void CPsxCore::RunFrame()
             TBuf8<200> m;
             m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
             TLog::Write(m);
-            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d native=%d%%"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush, iStatInstr ? (TInt)((TInt64)((TUint)c->iDbgNativeInstr - iStatNat0) * 100 / iStatInstr) : 0);
+            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d native=%d%% link-hit=%u"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush, iStatInstr ? (TInt)((TInt64)((TUint)c->iDbgNativeInstr - iStatNat0) * 100 / iStatInstr) : 0, (TUint)c->iDbgLinkHits - iStatLink0);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
             m.Format(_L8("GPU: segitiga=%u rect=%u piksel~%uk xfer=%u | CD: sektor=%u baca-file=%u (%d ms)"), gDbgTri - iStatTri0, gDbgRect - iStatRect0, (gDbgPix - iStatPix0) / 1000, gDbgXfer - iStatXfer0,
                      (TUint)c->Cd().iDbgSectors - iStatSec0, reads - iStatReads0, (TInt)((readUs - iStatReadUs0) / 1000));
             TLog::Write(m);
-            m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
+            m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms konversi+unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
-            m.Format(_L8("PROF (ms/150 langkah; CPU+GPU-DMA / CD / SPU / timer = irisan sampel x8): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d (bagian dari cpu)"),
-                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000));
+            TBuf8<160> glm;
+            glm.Format(_L8("GL: subimg=%u ms swap=%u ms rows=%u bytes=%u KB calls=%u"), gViewUploadUs / 1000, gViewSwapUs / 1000, gViewUploadRows, gViewUploadBytes / 1024, gViewUploadCalls);
+            TLog::Write(glm);
+            m.Format(_L8("PROF (ms/150 langkah; CPU/CD/SPU/timer = sampel x8; GPU-DMA/konversi/unggah = penuh): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d konversi=%d unggah=%d"),
+                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000), (TInt)(gProfUs[5] / 1000), (TInt)(gProfUs[6] / 1000));
             TLog::Write(m);
-            for (TInt q = 0; q < 6; q++) gProfUs[q] = 0;
+            for (TInt q = 0; q < 7; q++) gProfUs[q] = 0;
+            gViewUploadUs = gViewSwapUs = gViewUploadBytes = gViewUploadRows = gViewUploadCalls = 0;
             LogCoreHeap(_L8("game berjalan"));
             iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
-            iStatNat0 = (TUint)c->iDbgNativeInstr; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
+            iStatNat0 = (TUint)c->iDbgNativeInstr; iStatLink0 = c->iDbgLinkHits; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
             iStatPix0 = gDbgPix; iStatTri0 = gDbgTri; iStatRect0 = gDbgRect; iStatXfer0 = gDbgXfer;
             iStatSec0 = (TUint)c->Cd().iDbgSectors; iStatReads0 = reads; iStatReadUs0 = readUs;
             }
@@ -344,17 +349,23 @@ void CPsxCore::RunFrame()
     if (iCpu->Card(0).Dirty() || iCpu->Card(1).Dirty()) { if (++iCardTimer >= 20) { iCardTimer = 0; SaveCards(); } } else iCardTimer = 0;   // simpan bila tidak ada tulis baru ~20 langkah
     if (iFrameSkip > 0 && (iFrameCount++ % (iFrameSkip + 1)) != 0) return;     // lewati konversi + unggah tekstur (mahal di ARM11)
     // Konversi + unggah tekstur GL adalah bagian paling mahal (puluhan ms di N95). Lewati bila tidak ada gambar/transfer yang menyentuh area tampil.
-    const TBool changed = CGpu::TakeDirty();
+    TInt dirtyY = 0, dirtyRows = 0;
+    const TBool changed = CGpu::TakeDirtyRows(dirtyY, dirtyRows);
     if (!changed && !iForcePresent) return;
     TTime p0; p0.UniversalTime();
     // Unggah tekstur masih 35-95 ms di N95: batasi maksimal ~10 kali/detik (perubahan tetap tercatat dan ditampilkan nanti)
-    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirty(); return; }
+    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirtyRows(dirtyY, dirtyRows); return; }
+    const TBool forceFull = iForcePresent;
     iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
-    iGpu->Convert(iFrame, w);                         // area tampil VRAM -> RGB565 RAPAT (stride = lebar); hanya w x h piksel yang diunggah
-    iSink.PresentFrame(iFrame, texW, texH, w, h);
-    TTime p1; p1.UniversalTime(); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
+    if (forceFull || dirtyRows <= 0) { dirtyY = 0; dirtyRows = h; }
+    if (dirtyY + dirtyRows > h) dirtyRows = h - dirtyY;
+    TTime pc0; pc0.UniversalTime();
+    iGpu->ConvertRows(iFrame, w, dirtyY, dirtyRows);
+    TTime pc1; pc1.UniversalTime(); gProfUs[5] += (r_u32)I64INT(pc1.MicroSecondsFrom(pc0).Int64());
+    iSink.PresentFrame(iFrame, texW, texH, w, h, dirtyY, dirtyRows);
+    TTime p1; p1.UniversalTime(); gProfUs[6] += (r_u32)I64INT(p1.MicroSecondsFrom(pc1).Int64()); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
     }
 
 // State lengkap (format v3): "PSXS" + versi (4 byte) + bagian bersekat (StateIO.h):

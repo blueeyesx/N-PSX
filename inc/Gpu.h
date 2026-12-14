@@ -16,10 +16,12 @@ public:
     void  DisplaySize(int& aW, int& aH) const;
     // Ubah area tampil menjadi RGB565 (stride dalam piksel). Hitam bila tampilan dimatikan.
     void  Convert(r_u16* aOut, int aStride) const;
+    void  ConvertRows(r_u16* aOut, int aStride, int aFirstRow, int aRowCount) const;
     // Penanda "area tampil berubah" (dipakai core agar tidak mengonversi + mengunggah layar yang sama berulang kali).
     // Sengaja disimpan di variabel statis Gpu.cpp, BUKAN anggota kelas: ukuran CGpu = format save state (GPU0) tidak berubah.
-    static bool TakeDirty();                    // true bila ada gambar/transfer yang menyentuh area tampil sejak panggilan terakhir
-    static void MarkDirty();                    // paksa tampil ulang (ganti layar, muat state, dst.)
+    static bool TakeDirtyRows(int& aFirstRow, int& aRowCount); // baris tampilan yang berubah
+    static void MarkDirty();                    // paksa seluruh layar tampil ulang
+    static void MarkDirtyRows(int aFirstRow, int aRowCount); // pulihkan rentang parsial setelah upload ditunda
     void  SaveState(CStateWriter& aW) const;      // keadaan internal (VRAM disimpan terpisah oleh pemilik)
     bool  LoadState(const CStateReader& aR);
 
