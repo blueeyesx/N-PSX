@@ -1,5 +1,5 @@
 // Keluaran audio Symbian: menarik sampel stereo 44,1 kHz dari CSpu dan memutarnya lewat CMdaAudioOutputStream.
-// BELUM DIUJI di perangkat. Saat emulasi lebih lambat dari waktu nyata, buffer kosong diisi senyap (suara terputus-putus).
+// Buffer keluaran diisi dari sampel SPU yang tersedia; sisa frame diisi senyap saat underrun.
 #ifndef PSXAUDIO_H
 #define PSXAUDIO_H
 #include <e32base.h>
