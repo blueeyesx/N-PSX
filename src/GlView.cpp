@@ -346,19 +346,27 @@ void CGlView::DrawMenu()
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
-    iText->Draw(_L("N-PSX"), W/10 + 8, 3, ETrue, 1, 1, 1);
-    const TInt rowH = 12, top = 27, vis = Max(1, (H - top - 8) / rowH);
+    // Judul dipisahkan jelas dari daftar; jarak ini tidak mengubah tinggi baris menu.
+    iText->Draw(_L("N-PSX"), W/10 + 8, 5, ETrue, 1, 1, 1);
+    const TInt rowH = 22, top = 38, vis = Max(1, (H - top - 10) / rowH);
     TInt first = Max(0, Min(iSel - vis/2, KMenuCount - vis));
     for (TInt i = first; i < Min(KMenuCount, first + vis); i++)
         {
-        TInt y = top + (i - first) * rowH;
-        if (i == iSel) SolidRect(W/10 + 4, y - 1, W - W/5 - 8, rowH, 0.15f, 0.45f, 0.85f, 0.7f);
+        const TInt y = top + (i - first) * rowH;
+        if (i == iSel)
+            {
+            // Fokus: bingkai cyan tegas + bidang biru transparan, bukan blok datar yang menutupi teks.
+            SolidRect(W/10 + 3, y - 1, W - W/5 - 6, rowH, 0.10f, 0.78f, 1.0f, 0.95f);
+            SolidRect(W/10 + 5, y + 1, W - W/5 - 10, rowH - 4, 0.08f, 0.22f, 0.48f, 0.96f);
+            SolidRect(W/10 + 5, y + 1, 3, rowH - 4, 0.20f, 0.90f, 1.0f, 1.0f);
+            }
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
         if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
             { label.Append(_L(": ")); label.Append(iUi.I18n().T(CpuKey(iUi.Cfg().iCpuMode))); }
         if (key == _L8("language")) { label.Append(_L(": ")); label.Append(iUi.Cfg().iLang == _L("id") ? _L("Indonesia") : _L("English")); }
-        iText->Draw(label, W/10 + 10, y + 1, i == iSel, 1, 1, 1);
+        // Baris fokus tetap memakai TitleFont (lebih besar); baris lain memakai LegendFont.
+        iText->Draw(label, W/10 + 11, y + (i == iSel ? 0 : 2), i == iSel, 1, 1, 1);
         }
     }
 
