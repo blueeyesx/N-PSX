@@ -20,7 +20,8 @@ public:
     // Penanda "area tampil berubah" (dipakai core agar tidak mengonversi + mengunggah layar yang sama berulang kali).
     // Sengaja disimpan di variabel statis Gpu.cpp, BUKAN anggota kelas: ukuran CGpu = format save state (GPU0) tidak berubah.
     static bool TakeDirtyRows(int& aFirstRow, int& aRowCount); // baris tampilan yang berubah
-    static void MarkDirty();                    // paksa tampil ulang (ganti layar, muat state, dst.)
+    static void MarkDirty();                    // paksa seluruh layar tampil ulang
+    static void MarkDirtyRows(int aFirstRow, int aRowCount); // pulihkan rentang parsial setelah upload ditunda
     void  SaveState(CStateWriter& aW) const;      // keadaan internal (VRAM disimpan terpisah oleh pemilik)
     bool  LoadState(const CStateReader& aR);
 
