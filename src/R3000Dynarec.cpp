@@ -33,6 +33,33 @@ bool CDynarec::Supported(const CR3000::TOp* ops, int n)
     return n > 0;
     }
 
+// Cache dua register MIPS yang paling sering dipakai hanya untuk blok tanpa
+// helper/exception/memori. Dengan demikian r10-r11 dapat dipakai sepanjang
+// blok dan seluruh state tetap konsisten saat blok kembali ke dispatcher.
+static bool CacheSafe(const CR3000::TOp* ops, int n)
+    {
+    for (int i = 0; i < n; i++)
+        {
+        switch (ops[i].id)
+            {
+            case OP_SLL: case OP_SRL: case OP_SRA:
+            case OP_SLLV: case OP_SRLV: case OP_SRAV:
+            case OP_MFHI: case OP_MTHI: case OP_MFLO: case OP_MTLO:
+            case OP_MULT: case OP_MULTU:
+            case OP_ADDU: case OP_SUBU: case OP_AND: case OP_OR:
+            case OP_XOR: case OP_NOR: case OP_SLT: case OP_SLTU:
+            case OP_ADDIU: case OP_SLTI: case OP_SLTIU:
+            case OP_ANDI: case OP_ORI: case OP_XORI: case OP_LUI:
+            case OP_BEQ: case OP_BNE: case OP_BLEZ: case OP_BGTZ:
+            case OP_REGIMM: case OP_J: case OP_JAL: case OP_JR: case OP_JALR:
+                break;
+            default:
+                return false;
+            }
+        }
+    return n >= 3;
+    }
+
 // ---- pemancar dasar ----
 void CDynarec::MovC(int rd, r_u32 v, int cond)
     {
@@ -71,8 +98,20 @@ void CDynarec::Patch(int at, int to)
     }
 void CDynarec::Call(r_u32 addr) { MovC(12, addr); E(0xE12FFF3Cu); }                  // blx r12
 
-void CDynarec::LdR(int rd, int n) { if (n == 0) MovC(rd, 0); else E(0xE5900000u | (r_u32)rS << 16 | (r_u32)rd << 12 | (r_u32)(4 * n)); }
-void CDynarec::StR(int rs, int n) { if (n != 0) E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rs << 12 | (r_u32)(4 * n)); }
+void CDynarec::LdR(int rd, int n)
+    {
+    if (n == 0) MovC(rd, 0);
+    else if (n == iCache0) DPR(A_MOV, rd, 0, 10, LSL, 0);
+    else if (n == iCache1) DPR(A_MOV, rd, 0, 11, LSL, 0);
+    else E(0xE5900000u | (r_u32)rS << 16 | (r_u32)rd << 12 | (r_u32)(4 * n));
+    }
+void CDynarec::StR(int rs, int n)
+    {
+    if (n == 0) return;
+    if (n == iCache0) DPR(A_MOV, 10, 0, rs, LSL, 0);
+    else if (n == iCache1) DPR(A_MOV, 11, 0, rs, LSL, 0);
+    else E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rs << 12 | (r_u32)(4 * n));
+    }
 static inline r_u32 LdS(int rd, int off) { return 0xE5900000u | (r_u32)rS << 16 | (r_u32)rd << 12 | (r_u32)off; }
 static inline r_u32 StS(int rs, int off) { return 0xE5800000u | (r_u32)rS << 16 | (r_u32)rs << 12 | (r_u32)off; }
 
@@ -86,14 +125,39 @@ void CDynarec::Stub(int cond, int kind, int idx, int code, bool addr, int pend, 
 // ---- kompilasi satu blok ----
 const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, int n)
     {
+    iCache0 = -1; iCache1 = -1;
     if (!Supported(ops, n)) return 0;
     if (iUsed + (r_u32)n * 64u + 512u > iWords) { iFull = true; return 0; }
+
+    // Pilih dua register dengan frekuensi pemakaian tertinggi. Cache hanya
+    // diaktifkan pada blok ALU/branch murni agar tidak perlu spill di helper.
+    if (CacheSafe(ops, n))
+        {
+        int uses[32]; for (int k = 0; k < 32; k++) uses[k] = 0;
+        for (int k = 0; k < n; k++)
+            {
+            if (ops[k].rs) uses[ops[k].rs]++;
+            if (ops[k].rt) uses[ops[k].rt]++;
+            if (ops[k].rd) uses[ops[k].rd]++;
+            }
+        int first = -1, second = -1;
+        for (int k = 1; k < 32; k++)
+            {
+            if (first < 0 || uses[k] > uses[first]) { second = first; first = k; }
+            else if (second < 0 || uses[k] > uses[second]) second = k;
+            }
+        if (first >= 0 && uses[first] >= 3) iCache0 = first;
+        if (second >= 0 && uses[second] >= 3) iCache1 = second;
+        }
+
     iBase = iBuf + iUsed; iP = iBase; iEnd = iBuf + iWords; iOver = false; iNStub = 0;
     const bool hasBr = b->hasBranch != 0;
     const r_u32 pc0 = b->pc;
     // prolog: simpan r4-r12, lr (10 register = 40 byte: tumpukan tetap sejajar 8); argumen: r0 = cpu, r1 = state, r2 = RAM, r3 = iPageHead
     E(0xE92D5FF0u);
     DPR(A_MOV, rC, 0, 0, LSL, 0); DPR(A_MOV, rS, 0, 1, LSL, 0); DPR(A_MOV, rM, 0, 2, LSL, 0); DPR(A_MOV, rP, 0, 3, LSL, 0);
+    if (iCache0 > 0) E(LdS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
+    if (iCache1 > 0) E(LdS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
     int pend = 0;                                                           // reg MIPS yang tujuan load tertunda dari instruksi sebelumnya (nilainya di r8)
     for (int i = 0; i < n && !iOver; i++)
         {
@@ -218,6 +282,10 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
         }
     if (iOver) return 0;
     // ---- keluar normal ----
+    // Semua jalur blok cache-safe kembali ke dispatcher melalui titik ini.
+    // Spill sekali per blok, bukan LOAD/STORE pada setiap instruksi MIPS.
+    if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
+    if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
     if (hasBr) { E(StS(rB, kOffPc)); DPI(A_ADD, 0, rB, 4); E(StS(0, kOffNpc)); }
     else { MovC(0, pc0 + 4u * (r_u32)n); E(StS(0, kOffPc)); DPI(A_ADD, 0, 0, 4); E(StS(0, kOffNpc)); }
     MovC(0, 0); E(StS(0, kOffInDelay));
@@ -241,7 +309,8 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
             }
         MovC(0, (r_u32)(t.idx + 1)); E(0xE8BD5FF0u); E(0xE12FFF1Eu);
         }
-    if (iOver) { iFull = true; return 0; }
+    if (iOver) { iCache0 = -1; iCache1 = -1; iFull = true; return 0; }
+    iCache0 = -1; iCache1 = -1;
     const int words = Pos();
     iUsed += (r_u32)words; iWordsEmitted += (r_u32)words; iCompiled++;
     if (iFlush) iFlush(iBase, iBase + words);
