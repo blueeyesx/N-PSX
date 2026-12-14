@@ -111,7 +111,7 @@ void CGpu::DisplaySize(int& w, int& h) const
 void CGpu::Convert(r_u16* out, int stride) const
     {
     int w, h; DisplaySize(w, h);
-    ConvertRows(out, stride, 0, h);
+    ConvertRect(out, stride, 0, 0, w, h);
     }
 
 void CGpu::ConvertRect(r_u16* out, int stride, int firstX, int firstY, int rectW, int rectH) const
