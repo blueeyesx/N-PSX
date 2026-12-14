@@ -18,7 +18,7 @@ static const TInt KChunkInstr   = 4096;      // jarak pemeriksaan jam (~1 ms) da
 
 // penghitung kerja GPU (Gpu.cpp), hanya untuk log diagnosis
 extern unsigned gDbgPix, gDbgTri, gDbgRect, gDbgXfer;
-extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[6]; extern r_u32 gProfSlices; extern bool gProfSampleActive;
+extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[6]; extern r_u32 gProfSlices; 
 static r_u32 ProfClock() { TTime t; t.UniversalTime(); return I64LOW(t.Int64()); }
 
 // Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
@@ -328,10 +328,10 @@ void CPsxCore::RunFrame()
             TLog::Write(m);
             m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
-            m.Format(_L8("PROF (ms/150 langkah; CPU+GPU-DMA / CD / SPU / timer = irisan sampel x8): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d (bagian dari cpu)"),
-                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] * 8 / 1000));
+            m.Format(_L8("PROF (ms/150 langkah; CPU/CD/SPU/timer = sampel x8; GPU-DMA/konversi/unggah = penuh): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d konversi=%d unggah=%d"),
+                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000, gProfUs[5] / 1000, gProfUs[6] / 1000));
             TLog::Write(m);
-            for (TInt q = 0; q < 6; q++) gProfUs[q] = 0;
+            for (TInt q = 0; q < 7; q++) gProfUs[q] = 0;
             LogCoreHeap(_L8("game berjalan"));
             iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
             iStatNat0 = (TUint)c->iDbgNativeInstr; iStatLink0 = c->iDbgLinkHits; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
@@ -352,9 +352,11 @@ void CPsxCore::RunFrame()
     iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
+    TTime pc0; pc0.UniversalTime();
     iGpu->Convert(iFrame, w);                         // area tampil VRAM -> RGB565 RAPAT (stride = lebar); hanya w x h piksel yang diunggah
+    TTime pc1; pc1.UniversalTime(); gProfUs[5] += (r_u32)I64INT(pc1.MicroSecondsFrom(pc0).Int64());
     iSink.PresentFrame(iFrame, texW, texH, w, h);
-    TTime p1; p1.UniversalTime(); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
+    TTime p1; p1.UniversalTime(); gProfUs[6] += (r_u32)I64INT(p1.MicroSecondsFrom(pc1).Int64()); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
     }
 
 // State lengkap (format v3): "PSXS" + versi (4 byte) + bagian bersekat (StateIO.h):
