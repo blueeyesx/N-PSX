@@ -12,6 +12,7 @@ public:
     void OrientationChanged(TOrientMode aEffective);   // dari sensor / pengguna
     void ApplyOrientation(TOrientMode aEffective);
     void CycleDrive();
+    void CycleLanguage();                    // menu Bahasa: en <-> id (muat ulang teks + cache font)
     void HandleForegroundEventL(TBool aForeground);
     TPsxConfig& Cfg() { return iCfg; }
     CI18n& I18n() { return *iI18n; }

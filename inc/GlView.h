@@ -22,6 +22,7 @@ public:
     void ReloadStorage();                           // setelah drive/folder berubah
     void CycleViewMode();
     void ReleaseKeys();
+    void ReloadLanguage() { if (iText) iText->Reset(); }       // buang cache glyph setelah ganti bahasa
     void ForcePresent() { if (iCore) iCore->ForcePresent(); }   // gambar ulang layar game pada langkah berikutnya (kembali dari background, dst.)
     void DoScreenshot();                            // simpan layar game sebagai PNG + tampilkan pesan                             // lepas semua tombol yang tertahan (mis. aplikasi kehilangan fokus)                           // daftar -> 2x2 -> 2x3 -> 3x3 -> 3x4
     void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH); // dari core
