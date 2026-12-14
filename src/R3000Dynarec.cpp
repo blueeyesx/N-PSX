@@ -50,6 +50,8 @@ static bool CacheSafe(const CR3000::TOp* ops, int n)
             case OP_XOR: case OP_NOR: case OP_SLT: case OP_SLTU:
             case OP_ADDIU: case OP_SLTI: case OP_SLTIU:
             case OP_ANDI: case OP_ORI: case OP_XORI: case OP_LUI:
+            case OP_LB: case OP_LBU: case OP_LH: case OP_LHU: case OP_LW:
+            case OP_SB: case OP_SH: case OP_SW:
             case OP_BEQ: case OP_BNE: case OP_BLEZ: case OP_BGTZ:
             case OP_REGIMM: case OP_J: case OP_JAL: case OP_JR: case OP_JALR:
                 break;
@@ -156,6 +158,10 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
                     if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
                 case OP_LUI:
                     if (o.rt) uses[o.rt]++; break;
+                case OP_LB: case OP_LBU: case OP_LH: case OP_LHU: case OP_LW:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
+                case OP_SB: case OP_SH: case OP_SW:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
                 case OP_BEQ: case OP_BNE:
                     if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
                 case OP_BLEZ: case OP_BGTZ: case OP_JR:
@@ -306,7 +312,7 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
             }
         #undef WR
         // akhir instruksi: load tertunda dari instruksi SEBELUMNYA berlaku (kecuali dibatalkan penulisan reg yang sama), lalu load baru jadi tertunda
-        if (pend && dst != pend) E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rL << 12 | (r_u32)(4 * pend));
+        if (pend && dst != pend) StR(rL, pend);
         pend = 0;
         if (ld) { DPR(A_MOV, rL, 0, 2, LSL, 0); pend = ld; }
         }
@@ -329,12 +335,16 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
         if (t.kind == 0)
             {
             if (t.addr) E(StS(0, kOffCop8));                                // cop0[8] (BadVAddr) = alamat
+            if (t.pend) StR(rL, t.pend);
+            if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
+            if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
             DPR(A_MOV, 0, 0, rC, LSL, 0); MovC(1, t.pc); MovC(2, t.delay ? 1u : 0u); MovC(3, (r_u32)t.code); Call(iH.fault);
-            if (t.pend) E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rL << 12 | (r_u32)(4 * t.pend));
             }
         else
             {
-            if (t.pend) E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rL << 12 | (r_u32)(4 * t.pend));
+            if (t.pend) StR(rL, t.pend);
+            if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
+            if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
             MovC(0, t.pc + 4u); E(StS(0, kOffPc)); DPI(A_ADD, 0, 0, 4); E(StS(0, kOffNpc)); MovC(0, 0); E(StS(0, kOffInDelay));
             }
         MovC(0, (r_u32)(t.idx + 1)); E(0xE8BD5FF0u); E(0xE12FFF1Eu);
