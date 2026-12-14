@@ -130,7 +130,7 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
             idle = known && tgt == pc;
             }
         }
-    b->idleOk = idle ? 1 : 0; b->native = 0; b->hot = 0; b->natState = 0;
+    b->idleOk = idle ? 1 : 0; b->native = 0; b->linkPc = 0; b->linkEpoch = 0; b->linkTarget = 0; b->hot = 0; b->natState = 0;
     b->pc = pc; b->len = (r_u16)n; b->hasBranch = hasBr ? 1 : 0; b->page = ram ? (r_u16)((p0 & KRamMask) >> 12) : 0xFFFF; b->nextInPage = 0;
     iArenaUsed += ((r_u32)sizeof(TBlock) + (r_u32)n * (r_u32)sizeof(TOp) + 7u) & ~7u;
     if (ram)
@@ -170,14 +170,24 @@ CR3000::TBlock* CR3000::Lookup(r_u32 pc)
 r_u32 CR3000::RunBlocks(r_u32 count)
     {
     r_u32 done = 0;
-    // Jangan paksa satu instruksi interpreter di setiap irisan RunTimed.
-    // RaiseIrq/penulisan register interrupt sudah mengaktifkan iIrqCheck saat diperlukan.
+    TBlock* previous = 0;
+    r_u32 previousEpoch = 0;
+    // Link langsung ke successor terakhir menghindari empat pemeriksaan MRU dan hash
+    // untuk pola branch berulang. Epoch global membuat pointer otomatis gugur saat
+    // flush/SMC; pointer lama tidak pernah disentuh setelah epoch berubah.
     while (done < count)
         {
-        if (iIrqCheck || s.inDelay || (s.pc & 3)) { StepInterp(); done++; continue; }  // jalur lambat, semantik persis interpreter
-        TBlock* b = Lookup(s.pc);
-        if (!b || b->len == 0) { StepInterp(); done++; iDbgStepFallback++; continue; }
-        if (iBlockExact && done + b->len > count) { StepInterp(); done++; continue; }
+        if (iIrqCheck || s.inDelay || (s.pc & 3)) { previous = 0; StepInterp(); done++; continue; }
+        TBlock* b = 0;
+        if (previous && previousEpoch == iLinkEpoch &&
+            previous->linkEpoch == iLinkEpoch && previous->linkPc == s.pc && previous->linkTarget)
+            { b = previous->linkTarget; iDbgLinkHits++; }
+        else b = Lookup(s.pc);
+        if (!b || b->len == 0) { previous = 0; StepInterp(); done++; iDbgStepFallback++; continue; }
+        if (iBlockExact && done + b->len > count) { previous = 0; StepInterp(); done++; continue; }
+        if (previous && previousEpoch == iLinkEpoch)
+            { previous->linkPc = s.pc; previous->linkTarget = b; previous->linkEpoch = iLinkEpoch; }
+        const r_u32 blockEpoch = iLinkEpoch;
         r_u32 e;
         if (iDyn && b->natState != 2)
             {
@@ -202,6 +212,9 @@ r_u32 CR3000::RunBlocks(r_u32 count)
               else if (iIdleBlk == b) IdleReset();
               }
         }
+        }
+        if (iLinkEpoch == blockEpoch) { previous = b; previousEpoch = blockEpoch; }
+        else { previous = 0; previousEpoch = 0; }
         }
     iInstrTotal += done;
     return done;

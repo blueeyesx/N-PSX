@@ -236,7 +236,7 @@ static void CrossBlockBranchTest()
         a.Run(64); b.Run(64);
         if (!SameState(a, b, "cross-block branch")) { printf("GAGAL: hasil antarblok berbeda\\n"); exit(1); }
         }
-    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.s.r[8] == 0 || b.s.r[9] == 0 || b.s.r[10] != 3 || b.s.r[11] == 0)
+    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.iDbgLinkHits == 0 || b.s.r[8] == 0 || b.s.r[9] == 0 || b.s.r[10] != 3 || b.s.r[11] == 0)
         { printf("GAGAL: cabang tidak mengeksekusi kedua blok native\\n"); exit(1); }
     printf("LULUS: branch antarblok dan delay slot setara pada Dynarec dan Block Cache\\n");
     }
