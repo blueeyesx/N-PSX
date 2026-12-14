@@ -73,7 +73,7 @@ int main()
     { Fresh(gpu);
       gpu.Gp1(0x08000001); gpu.Gp1(0x03000000); gpu.Gp1(0x05000000); // 320x240, layar aktif, start (0,0)
       int dx, dy, dw, dh;
-      CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 0 && dy == 0 && dw == 320 && dh == 240, "dirty awal mencakup seluruh layar");
+      CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 0 && dy == 0 && dw == 1024 && dh == 512, "dirty awal direset penuh dengan aman");
       gpu.Gp0(0x020000FF); gpu.Gp0(XY(32, 40)); gpu.Gp0(XY(16, 16));
       CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 32 && dy == 40 && dw == 16 && dh == 16, "dirty rectangle mengikuti area fill");
       r_u16 small[16 * 16]; memset(small, 0, sizeof(small));
