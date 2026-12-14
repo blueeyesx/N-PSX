@@ -18,7 +18,7 @@ static const TInt KChunkInstr   = 4096;      // jarak pemeriksaan jam (~1 ms) da
 
 // penghitung kerja GPU (Gpu.cpp), hanya untuk log diagnosis
 extern unsigned gDbgPix, gDbgTri, gDbgRect, gDbgXfer;
-extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[6]; extern r_u32 gProfSlices; 
+extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[7]; extern r_u32 gProfSlices; 
 static r_u32 ProfClock() { TTime t; t.UniversalTime(); return I64LOW(t.Int64()); }
 
 // Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
@@ -329,7 +329,7 @@ void CPsxCore::RunFrame()
             m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
             m.Format(_L8("PROF (ms/150 langkah; CPU/CD/SPU/timer = sampel x8; GPU-DMA/konversi/unggah = penuh): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d konversi=%d unggah=%d"),
-                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000, gProfUs[5] / 1000, gProfUs[6] / 1000));
+                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000), (TInt)(gProfUs[5] / 1000), (TInt)(gProfUs[6] / 1000));
             TLog::Write(m);
             for (TInt q = 0; q < 7; q++) gProfUs[q] = 0;
             LogCoreHeap(_L8("game berjalan"));
