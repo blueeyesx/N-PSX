@@ -7,8 +7,8 @@
 extern r_u32 (*gProfClock)();
 unsigned gViewUploadUs = 0, gViewSwapUs = 0, gViewUploadBytes = 0, gViewUploadRows = 0, gViewUploadCalls = 0;
 
-static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
-    "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
+static const char* KMenuKeys[] = { "play","load_game","save_state","load_state","screenshot","cheats","cpu_mode",
+    "orientation","keymap","cover","wallpaper","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
 static TPtrC8 CpuKey(TInt aMode) { return aMode == ECpuInterp ? _L8("cpu_interp") : (aMode == ECpuDynarec ? _L8("cpu_dynarec") : _L8("cpu_blocks")); }
 static const TInt KFrameUs = 1000;          // timer Symbian berdetak ~15,6 ms: periode kecil = langkah beruntun; kecepatan dibatasi kredit waktu di Core
@@ -346,13 +346,13 @@ void CGlView::DrawMenu()
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
-    iText->Draw(_L("N-PSX"), W/10 + 8, 10, ETrue, 1, 1, 1);
-    const TInt rowH = 22, top = 34, vis = Max(1, (H - top - 12) / rowH);
+    iText->Draw(_L("N-PSX"), W/10 + 8, 3, ETrue, 1, 1, 1);
+    const TInt rowH = 12, top = 27, vis = Max(1, (H - top - 8) / rowH);
     TInt first = Max(0, Min(iSel - vis/2, KMenuCount - vis));
     for (TInt i = first; i < Min(KMenuCount, first + vis); i++)
         {
         TInt y = top + (i - first) * rowH;
-        if (i == iSel) SolidRect(W/10 + 4, y - 2, W - W/5 - 8, rowH - 2, 0.15f, 0.45f, 0.85f, 0.7f);
+        if (i == iSel) SolidRect(W/10 + 4, y - 1, W - W/5 - 8, rowH, 0.15f, 0.45f, 0.85f, 0.7f);
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
         if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
@@ -372,7 +372,7 @@ TInt CGlView::LibCols()
 void CGlView::DrawLibrary()
     {
     const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
-    const TInt hdr = 20, ftr = 44;
+    const TInt hdr = 20, ftr = 56;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.35f, 0.35f, 0.35f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);   // wallpaper redup
     glColor4f(1, 1, 1, 1);
@@ -381,7 +381,13 @@ void CGlView::DrawLibrary()
     TBuf<8> lbl; ModeLabel(iLib->iMode, lbl);
     iText->Draw(lbl, W - 46, 3, EFalse, 0.6f, 0.8f, 1.0f);
     const TInt count = iLib->Count();
-    if (!count) { iText->Draw(iUi.I18n().T(_L8("no_games")), 8, hdr + 20, EFalse, 1, 1, 1); return; }
+    if (!count) {
+        iText->Draw(iUi.I18n().T(_L8("no_games")), 8, hdr + 20, EFalse, 1, 1, 1);
+        SolidRect(0, H - 20, W, 20, 0, 0, 0, 0.8f);
+        iText->Draw(iUi.I18n().T(_L8("soft_view_mode")), 4, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+        iText->Draw(iUi.I18n().T(_L8("soft_menu")), W - 38, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+        return;
+        }
 
     TInt cols, rows, first, last;
     const TInt areaH = H - hdr - ftr;
@@ -418,7 +424,9 @@ void CGlView::DrawLibrary()
     { TBuf<64> l1, l2, l3; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
       iText->Draw(l1, 4, H - ftr + 2,  ETrue,  1, 1, 1);
       iText->Draw(l2, 4, H - ftr + 16, EFalse, 0.85f, 0.85f, 0.85f);
-      iText->Draw(l3, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f); }
+      iText->Draw(l3, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(iUi.I18n().T(_L8("soft_view_mode")), 4, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+      iText->Draw(iUi.I18n().T(_L8("soft_menu")), W - 38, H - 15, EFalse, 0.9f, 0.9f, 1.0f); }
     // lepas cover di luar layar, muat satu cover per frame (hindari tersendat)
     for (TInt i = 0; i < count; i++) if (i < first || i > last) FreeCover(iLib->At(i));
     for (TInt i = first; i <= last; i++)
@@ -551,7 +559,8 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         const TBool list = (iLib->iMode == EViewList);
         const TInt cols = list ? 1 : LibCols();
-        if (aKey.iScanCode == EStdKeyDevice1) { iScreen = EScrMenu; return EKeyWasConsumed; }      // soft kanan = menu
+        if (aKey.iScanCode == EStdKeyDevice0) { CycleViewMode(); return EKeyWasConsumed; } // soft kiri = ganti mode sekali tekan
+        if (aKey.iScanCode == EStdKeyDevice1) { iScreen = EScrMenu; return EKeyWasConsumed; } // soft kanan = menu N-PSX
         switch (aKey.iCode)
             {
             case EKeyUpArrow:    iLib->Move(-cols); break;
@@ -577,7 +586,6 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
             TPtrC8 k((const TUint8*)KMenuKeys[iSel]);
             if      (k == _L8("play"))        { if (iCore->GameName().Length()) { ReleaseKeys(); iScreen = EScrGame; } else iScreen = EScrLibrary; }
             else if (k == _L8("load_game"))   iScreen = EScrLibrary;
-            else if (k == _L8("view_mode"))   CycleViewMode();
             else if (k == _L8("keymap"))      { iMapSel = 0; iMapWait = EFalse; iScreen = EScrKeyMap; }
             else if (k == _L8("screenshot"))  DoScreenshot();
             else if (k == _L8("cpu_mode"))                                  // Interpreter -> Cache blok -> Dynarec ARM (eksperimental) -> ...
