@@ -14,7 +14,7 @@ void CPsxAppUi::ConstructL()
     iOrient->SetMode(iCfg.iOrient);
     iView   = CGlView::NewL(ClientRect(), *this);
     AddToStackL(iView);
-    ApplyOrientation(iCfg.iOrient == EOrientAuto ? EOrientPortrait : iCfg.iOrient);
+    ApplyOrientation(iCfg.iOrient);
     TLog::Write(_L8("N-PSX started"));
     }
 
@@ -29,8 +29,9 @@ CPsxAppUi::~CPsxAppUi()
 
 void CPsxAppUi::ApplyOrientation(TOrientMode aEff)
     {
-    // Portrait: orientasi native. Landscape & flip: kunci landscape lalu putar 180 di GL.
-    TRAPD(err, SetOrientationL(aEff == EOrientPortrait
+    // Kunci orientasi native sesuai sumbu; mode terbalik diputar 180 derajat oleh renderer.
+    const TBool portrait = (aEff == EOrientPortrait || aEff == EOrientPortraitFlip);
+    TRAPD(err, SetOrientationL(portrait
         ? CAknAppUiBase::EAppUiOrientationPortrait
         : CAknAppUiBase::EAppUiOrientationLandscape));
     if (err) TLog::Write(_L8("SetOrientationL failed"));
@@ -69,7 +70,7 @@ void CPsxAppUi::HandleCommandL(TInt aCmd)
         {
         iCfg.iOrient = (TOrientMode)(aCmd - ECmdOrientBase);
         iOrient->SetMode(iCfg.iOrient);
-        if (iCfg.iOrient != EOrientAuto) ApplyOrientation(iCfg.iOrient);
+        ApplyOrientation(iCfg.iOrient);
         }
     }
 
