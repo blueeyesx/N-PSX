@@ -6,6 +6,7 @@ cheats=Cheat
 cover=Ganti cover box art
 wallpaper=Ganti wallpaper
 orientation=Orientasi
+auto_sensor=Otomatis (Sensor)
 portrait=Potret
 landscape=Landscape
 landscape_flip=Landscape terbalik
