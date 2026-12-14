@@ -170,6 +170,44 @@ static void SelfModifyingCodeTest()
     }
 
 
+static void NativeIrqBoundaryTest()
+    {
+    const unsigned code = 0x80010000u;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok native ALU + jump lokal; handler meng-ack interrupt lalu kembali.
+    const unsigned prog[] = {
+        I(9, 8, 8, 1),                                      // addiu t0,t0,1
+        (2u << 26) | ((code >> 2) & 0x03FFFFFFu),           // j code
+        I(9, 9, 9, 1),                                      // delay: addiu t1,t1,1
+        0
+    };
+    const unsigned handler[] = {
+        0x401A7000u, 0x3C1B1F80u, 0xAF601070u,
+        0x275A0004u, 0x03400008u, 0x42000010u
+    };
+    for (unsigned i = 0; i < sizeof(prog) / 4; i++)
+        { Put32(ramA, code + i * 4, prog[i]); Put32(ramB, code + i * 4, prog[i]); }
+    for (unsigned i = 0; i < sizeof(handler) / 4; i++)
+        { Put32(ramA, 0x80000080u + i * 4, handler[i]); Put32(ramB, 0x80000080u + i * 4, handler[i]); }
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = b.s.cop0[12] = 0x401u;
+    a.s.imask = b.s.imask = 1u;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    a.Run(24); b.Run(24);
+    if (b.iDbgNativeBlocks == 0) { printf("GAGAL: IRQ boundary: blok native belum dijalankan\\n"); exit(1); }
+    a.RaiseIrq(0); b.RaiseIrq(0);
+    a.Run(40); b.Run(40);
+    if (!SameState(a, b, "native IRQ boundary"))
+        { printf("GAGAL: IRQ boundary: state interpreter dan native berbeda\\n"); exit(1); }
+    printf("LULUS: IRQ eksternal pada batas irisan menghentikan jalur native dengan state tetap setara\\n");
+    }
+
+
 static void CrossBlockBranchTest()
     {
     const unsigned code = 0x80010000u, target = code + 0x20;
@@ -207,6 +245,7 @@ int main(int argc, char** argv)
     {
     const int programs = argc > 1 ? atoi(argv[1]) : 300;
     SelfModifyingCodeTest();
+    NativeIrqBoundaryTest();
     CrossBlockBranchTest();
     CDynarec::THelpers h = { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u };
     int bad = 0; long totalInstr = 0, nativeInstr = 0, nativeBlocks = 0, compiled = 0;
