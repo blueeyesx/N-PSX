@@ -6,17 +6,36 @@ static inline int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? 
 // ---- deteksi perubahan area tampil ----
 // Persegi tampil di VRAM (piksel 16-bit). Setiap gambar/transfer yang beririsan dengannya menyalakan gDirty.
 static bool gDirty = true;
+static int  gDirtyY0 = 0, gDirtyY1 = 511;
 static int  gDvX0 = 0, gDvY0 = 0, gDvX1 = 1023, gDvY1 = 511;
 // penghitung kerja untuk diagnosis log (murah: satu penjumlahan per segitiga/span)
 unsigned gDbgPix = 0, gDbgTri = 0, gDbgRect = 0, gDbgXfer = 0;
 
+static inline void MarkFullDirty()
+    { gDirty = true; gDirtyY0 = 0; gDirtyY1 = 511; }
 static inline void MarkRect(int x0, int y0, int x1, int y1)
-    { if (!gDirty && x1 >= gDvX0 && x0 <= gDvX1 && y1 >= gDvY0 && y0 <= gDvY1) gDirty = true; }
-static inline void MarkWrapped(int x, int y, int w, int h)         // persegi VRAM yang boleh melewati tepi (wrap)
-    { if (x + w > 1024 || y + h > 512) MarkRect(0, 0, 1023, 511); else MarkRect(x, y, x + w - 1, y + h - 1); }
+    {
+    if (x1 < gDvX0 || x0 > gDvX1 || y1 < gDvY0 || y0 > gDvY1) return;
+    const int top = y0 > gDvY0 ? y0 : gDvY0;
+    const int bottom = y1 < gDvY1 ? y1 : gDvY1;
+    if (top <= bottom)
+        {
+        const int row0 = top - gDvY0, row1 = bottom - gDvY0;
+        if (!gDirty) { gDirty = true; gDirtyY0 = row0; gDirtyY1 = row1; }
+        else { if (row0 < gDirtyY0) gDirtyY0 = row0; if (row1 > gDirtyY1) gDirtyY1 = row1; }
+        }
+    }
+static inline void MarkWrapped(int x, int y, int w, int h)
+    { if (x + w > 1024 || y + h > 512) MarkFullDirty(); else MarkRect(x, y, x + w - 1, y + h - 1); }
 
-bool CGpu::TakeDirty() { const bool d = gDirty; gDirty = false; return d; }
-void CGpu::MarkDirty() { gDirty = true; }
+bool CGpu::TakeDirtyRows(int& first, int& count)
+    {
+    if (!gDirty) { first = 0; count = 0; return false; }
+    first = gDirtyY0; count = gDirtyY1 - gDirtyY0 + 1;
+    gDirty = false; gDirtyY0 = 511; gDirtyY1 = 0;
+    return true;
+    }
+void CGpu::MarkDirty() { MarkFullDirty(); }
 
 void CGpu::UpdateDisplayRect()
     {
@@ -24,7 +43,7 @@ void CGpu::UpdateDisplayRect()
     if (iDispMode & 0x10) w = w * 3 / 2;                                // mode 24-bit: 1 piksel = 1,5 kata 16-bit
     gDvX0 = iDispX; gDvY0 = iDispY; gDvX1 = iDispX + w - 1; gDvY1 = iDispY + h - 1;
     if (gDvX1 > 1023 || gDvY1 > 511) { gDvX0 = 0; gDvY0 = 0; gDvX1 = 1023; gDvY1 = 511; }   // melewati tepi VRAM: anggap seluruh VRAM
-    gDirty = true;
+    MarkFullDirty();
     }
 
 CGpu::CGpu(r_u16* aVram) : iVram(aVram) { Reset(); }
@@ -79,34 +98,45 @@ void CGpu::DisplaySize(int& w, int& h) const
 void CGpu::Convert(r_u16* out, int stride) const
     {
     int w, h; DisplaySize(w, h);
-    if (iDispOff) { for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[y * stride + x] = 0; return; }
-    const bool bpp24 = (iDispMode & 0x10) != 0;
-    // jalur cepat: 2 piksel per kata 32-bit (butuh x awal genap, lebar genap, tidak melewati tepi VRAM, keluaran sejajar 4 byte)
-    const bool pairs = !bpp24 && ((iDispX & 1) == 0) && ((w & 1) == 0) && (iDispX + w <= 1024) && ((stride & 1) == 0) && ((((unsigned long)out) & 3) == 0);
-    for (int y = 0; y < h; y++)
+    ConvertRows(out, stride, 0, h);
+    }
+
+void CGpu::ConvertRows(r_u16* out, int stride, int firstRow, int rowCount) const
+    {
+    int w, h; DisplaySize(w, h);
+    if (firstRow < 0) firstRow = 0;
+    if (firstRow >= h || rowCount <= 0) return;
+    if (firstRow + rowCount > h) rowCount = h - firstRow;
+    if (iDispOff)
         {
-        const r_u16* row = iVram + ((iDispY + y) & 511) * 1024;
+        for (int y = 0; y < rowCount; y++) for (int x = 0; x < w; x++) out[y * stride + x] = 0;
+        return;
+        }
+    const bool bpp24 = (iDispMode & 0x10) != 0;
+    const bool pairs = !bpp24 && ((iDispX & 1) == 0) && ((w & 1) == 0) && (iDispX + w <= 1024) && ((stride & 1) == 0) && ((((unsigned long)out) & 3) == 0);
+    for (int y = 0; y < rowCount; y++)
+        {
+        const int sourceY = firstRow + y;
+        const r_u16* row = iVram + ((iDispY + sourceY) & 511) * 1024;
         r_u16* o = out + y * stride;
         if (pairs)
             {
             const r_u32* s32 = (const r_u32*)(row + iDispX); r_u32* d32 = (r_u32*)o;
             for (int i = 0, n = w >> 1; i < n; i++)
                 {
-                const r_u32 v = s32[i];
-                const r_u32 g = v & 0x03E003E0u;                                    // hijau 5-bit -> 6-bit (bit atas diulang)
-                d32[i] = ((v & 0x001F001Fu) << 11) | (g << 1) | ((g >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu);
+                const r_u32 v = s32[i], green = v & 0x03E003E0u;
+                d32[i] = ((v & 0x001F001Fu) << 11) | (green << 1) | ((green >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu);
                 }
             }
         else if (!bpp24)
             for (int x = 0; x < w; x++)
                 {
-                r_u32 v = row[(iDispX + x) & 1023];
-                r_u32 r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
-                o[x] = (r_u16)((r << 11) | (((g << 1) | (g >> 4)) << 5) | b);
+                const r_u32 v = row[(iDispX + x) & 1023], red = v & 31, green = (v >> 5) & 31, blue = (v >> 10) & 31;
+                o[x] = (r_u16)((red << 11) | (((green << 1) | (green >> 4)) << 5) | blue);
                 }
         else
             {
-            const r_u8* bytes = (const r_u8*)row; int base = (iDispX & 1023) * 2;
+            const r_u8* bytes = (const r_u8*)row; const int base = (iDispX & 1023) * 2;
             for (int x = 0; x < w; x++)
                 {
                 const r_u8* p = bytes + ((base + x * 3) & 2047);
@@ -124,7 +154,7 @@ void CGpu::Gp1(r_u32 w)
         case 0x00: Reset(); break;
         case 0x01: iGot = iNeed = 0; iPolyline = false; break;
         case 0x02: iIrq = false; break;
-        case 0x03: iDispOff = (w & 1) != 0; gDirty = true; break;
+        case 0x03: iDispOff = (w & 1) != 0; MarkFullDirty(); break;
         case 0x04: iDmaDir = w & 3; break;
         case 0x05: iDispX = w & 0x3FF; iDispY = (w >> 10) & 0x1FF; UpdateDisplayRect(); break;
         case 0x08: iDispMode = w & 0x7F; UpdateDisplayRect(); break;
