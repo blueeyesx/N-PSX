@@ -470,12 +470,10 @@ void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt 
     glBindTexture(GL_TEXTURE_2D, iTexGame);
     if (aTexW != iGameTexW || aTexH != iGameTexH)
         {
-        const TInt bytes = aTexW * aTexH * 2;
-        TUint16* blank = (TUint16*)User::Alloc(bytes);
-        if (!blank) return;
-        Mem::FillZ(blank, bytes);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, blank);
-        User::Free(blank);
+        // Alokasikan storage tekstur langsung di driver. Frame pertama setelah perubahan
+        // mode display ditandai full-dirty oleh CGpu::UpdateDisplayRect(), sehingga
+        // glTexSubImage2D berikutnya mengisi seluruh area tanpa buffer kosong 256KB-1MB.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, NULL);
         iGameTexW = aTexW; iGameTexH = aTexH;
         }
     if (aX < 0) { aWidth += aX; aX = 0; }
