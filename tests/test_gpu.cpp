@@ -69,6 +69,18 @@ int main()
       static r_u16 out[1024 * 512]; gpu.Convert(out, 512);
       CHECK(out[0] == 0xF800, "Convert: merah 555 -> RGB565 0xF800"); }
 
+    // --- dirty rectangle: hanya area gambar yang berubah dikonversi ---
+    { Fresh(gpu);
+      gpu.Gp1(0x08000001); gpu.Gp1(0x03000000); gpu.Gp1(0x05000000); // 320x240, layar aktif, start (0,0)
+      int dx, dy, dw, dh;
+      CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 0 && dy == 0 && dw == 320 && dh == 240, "dirty awal mencakup seluruh layar");
+      gpu.Gp0(0x020000FF); gpu.Gp0(XY(32, 40)); gpu.Gp0(XY(16, 16));
+      CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 32 && dy == 40 && dw == 16 && dh == 16, "dirty rectangle mengikuti area fill");
+      r_u16 small[16 * 16]; memset(small, 0, sizeof(small));
+      gpu.ConvertRect(small, 16, dx, dy, dw, dh);
+      CHECK(small[0] == 0xF800 && small[15 * 16 + 15] == 0xF800, "konversi rectangle RGB565 rapat");
+      CHECK(small[16] == 0, "konversi rectangle tidak menulis baris di luar buffer"); }
+    
     // --- DMA lewat bus ---
     { CPsxBus bus; memset(ram, 0, sizeof(ram)); memset(bios, 0, sizeof(bios)); bus.SetMemory(ram, bios); bus.SetGpu(&gpu); bus.Reset();
       Fresh(gpu);
