@@ -6,51 +6,54 @@ static inline int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? 
 // ---- deteksi perubahan area tampil ----
 // Persegi tampil di VRAM (piksel 16-bit). Setiap gambar/transfer yang beririsan dengannya menyalakan gDirty.
 static bool gDirty = true;
-static int  gDirtyY0 = 0, gDirtyY1 = 511;
+static int  gDirtyX0 = 0, gDirtyY0 = 0, gDirtyX1 = 1023, gDirtyY1 = 511;
 static int  gDvX0 = 0, gDvY0 = 0, gDvX1 = 1023, gDvY1 = 511;
+static bool gDv24 = false;
 // penghitung kerja untuk diagnosis log (murah: satu penjumlahan per segitiga/span)
 unsigned gDbgPix = 0, gDbgTri = 0, gDbgRect = 0, gDbgXfer = 0;
 
 static inline void MarkFullDirty()
-    { gDirty = true; gDirtyY0 = 0; gDirtyY1 = 511; }
+    { gDirty = true; gDirtyX0 = 0; gDirtyY0 = 0; gDirtyX1 = 1023; gDirtyY1 = 511; }
 static inline void MarkRect(int x0, int y0, int x1, int y1)
     {
+    if (gDv24) { MarkFullDirty(); return; } // mode 24-bit tetap memakai jalur aman penuh
     if (x1 < gDvX0 || x0 > gDvX1 || y1 < gDvY0 || y0 > gDvY1) return;
-    const int top = y0 > gDvY0 ? y0 : gDvY0;
-    const int bottom = y1 < gDvY1 ? y1 : gDvY1;
-    if (top <= bottom)
+    const int left = x0 > gDvX0 ? x0 : gDvX0, right = x1 < gDvX1 ? x1 : gDvX1;
+    const int top = y0 > gDvY0 ? y0 : gDvY0, bottom = y1 < gDvY1 ? y1 : gDvY1;
+    if (left <= right && top <= bottom)
         {
-        const int row0 = top - gDvY0, row1 = bottom - gDvY0;
-        if (!gDirty) { gDirty = true; gDirtyY0 = row0; gDirtyY1 = row1; }
-        else { if (row0 < gDirtyY0) gDirtyY0 = row0; if (row1 > gDirtyY1) gDirtyY1 = row1; }
+        const int ax = left - gDvX0, bx = right - gDvX0, ay = top - gDvY0, by = bottom - gDvY0;
+        if (!gDirty) { gDirty = true; gDirtyX0 = ax; gDirtyX1 = bx; gDirtyY0 = ay; gDirtyY1 = by; }
+        else { if (ax < gDirtyX0) gDirtyX0 = ax; if (bx > gDirtyX1) gDirtyX1 = bx; if (ay < gDirtyY0) gDirtyY0 = ay; if (by > gDirtyY1) gDirtyY1 = by; }
         }
     }
 static inline void MarkWrapped(int x, int y, int w, int h)
     { if (x + w > 1024 || y + h > 512) MarkFullDirty(); else MarkRect(x, y, x + w - 1, y + h - 1); }
 
-bool CGpu::TakeDirtyRows(int& first, int& count)
+bool CGpu::TakeDirtyRect(int& x, int& y, int& w, int& h)
     {
-    if (!gDirty) { first = 0; count = 0; return false; }
-    first = gDirtyY0; count = gDirtyY1 - gDirtyY0 + 1;
-    gDirty = false; gDirtyY0 = 511; gDirtyY1 = 0;
+    if (!gDirty) { x = y = w = h = 0; return false; }
+    x = gDirtyX0; y = gDirtyY0; w = gDirtyX1 - gDirtyX0 + 1; h = gDirtyY1 - gDirtyY0 + 1;
+    gDirty = false; gDirtyX0 = 1023; gDirtyY0 = 511; gDirtyX1 = 0; gDirtyY1 = 0;
     return true;
     }
 void CGpu::MarkDirty() { MarkFullDirty(); }
-void CGpu::MarkDirtyRows(int first, int count)
+void CGpu::MarkDirtyRect(int x, int y, int w, int h)
     {
-    if (count <= 0) return;
-    if (first < 0) { count += first; first = 0; }
-    if (first >= 512 || count <= 0) return;
-    if (first + count > 512) count = 512 - first;
-    const int last = first + count - 1;
-    if (!gDirty) { gDirty = true; gDirtyY0 = first; gDirtyY1 = last; }
-    else { if (first < gDirtyY0) gDirtyY0 = first; if (last > gDirtyY1) gDirtyY1 = last; }
+    if (w <= 0 || h <= 0) return;
+    if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
+    if (x >= 1024 || y >= 512 || w <= 0 || h <= 0) return;
+    if (x + w > 1024) w = 1024 - x; if (y + h > 512) h = 512 - y;
+    const int x1 = x + w - 1, y1 = y + h - 1;
+    if (!gDirty) { gDirty = true; gDirtyX0 = x; gDirtyX1 = x1; gDirtyY0 = y; gDirtyY1 = y1; }
+    else { if (x < gDirtyX0) gDirtyX0 = x; if (x1 > gDirtyX1) gDirtyX1 = x1; if (y < gDirtyY0) gDirtyY0 = y; if (y1 > gDirtyY1) gDirtyY1 = y1; }
     }
 
 void CGpu::UpdateDisplayRect()
     {
     int w, h; DisplaySize(w, h);
     if (iDispMode & 0x10) w = w * 3 / 2;                                // mode 24-bit: 1 piksel = 1,5 kata 16-bit
+    gDv24 = (iDispMode & 0x10) != 0;
     gDvX0 = iDispX; gDvY0 = iDispY; gDvX1 = iDispX + w - 1; gDvY1 = iDispY + h - 1;
     if (gDvX1 > 1023 || gDvY1 > 511) { gDvX0 = 0; gDvY0 = 0; gDvX1 = 1023; gDvY1 = 511; }   // melewati tepi VRAM: anggap seluruh VRAM
     MarkFullDirty();
@@ -111,47 +114,36 @@ void CGpu::Convert(r_u16* out, int stride) const
     ConvertRows(out, stride, 0, h);
     }
 
-void CGpu::ConvertRows(r_u16* out, int stride, int firstRow, int rowCount) const
+void CGpu::ConvertRect(r_u16* out, int stride, int firstX, int firstY, int rectW, int rectH) const
     {
     int w, h; DisplaySize(w, h);
-    if (firstRow < 0) firstRow = 0;
-    if (firstRow >= h || rowCount <= 0) return;
-    if (firstRow + rowCount > h) rowCount = h - firstRow;
-    if (iDispOff)
-        {
-        for (int y = 0; y < rowCount; y++) for (int x = 0; x < w; x++) out[y * stride + x] = 0;
-        return;
-        }
+    if (firstX < 0) { rectW += firstX; firstX = 0; }
+    if (firstY < 0) { rectH += firstY; firstY = 0; }
+    if (firstX >= w || firstY >= h || rectW <= 0 || rectH <= 0) return;
+    if (firstX + rectW > w) rectW = w - firstX;
+    if (firstY + rectH > h) rectH = h - firstY;
+    if (iDispOff) { for (int y = 0; y < rectH; y++) for (int x = 0; x < rectW; x++) out[y * stride + x] = 0; return; }
     const bool bpp24 = (iDispMode & 0x10) != 0;
-    const bool pairs = !bpp24 && ((iDispX & 1) == 0) && ((w & 1) == 0) && (iDispX + w <= 1024) && ((stride & 1) == 0) && ((((unsigned long)out) & 3) == 0);
-    for (int y = 0; y < rowCount; y++)
+    const int sourceX = iDispX + firstX;
+    const bool pairs = !bpp24 && !(sourceX & 1) && !(rectW & 1) && sourceX + rectW <= 1024 && !(stride & 1) && ((((unsigned long)out) & 3) == 0);
+    for (int y = 0; y < rectH; y++)
         {
-        const int sourceY = firstRow + y;
-        const r_u16* row = iVram + ((iDispY + sourceY) & 511) * 1024;
+        const r_u16* row = iVram + ((iDispY + firstY + y) & 511) * 1024;
         r_u16* o = out + y * stride;
         if (pairs)
             {
-            const r_u32* s32 = (const r_u32*)(row + iDispX); r_u32* d32 = (r_u32*)o;
-            for (int i = 0, n = w >> 1; i < n; i++)
-                {
-                const r_u32 v = s32[i], green = v & 0x03E003E0u;
-                d32[i] = ((v & 0x001F001Fu) << 11) | (green << 1) | ((green >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu);
-                }
+            const r_u32* s32 = (const r_u32*)(row + sourceX); r_u32* d32 = (r_u32*)o;
+            for (int i = 0, n = rectW >> 1; i < n; i++)
+                { const r_u32 v = s32[i], green = v & 0x03E003E0u; d32[i] = ((v & 0x001F001Fu) << 11) | (green << 1) | ((green >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu); }
             }
         else if (!bpp24)
-            for (int x = 0; x < w; x++)
-                {
-                const r_u32 v = row[(iDispX + x) & 1023], red = v & 31, green = (v >> 5) & 31, blue = (v >> 10) & 31;
-                o[x] = (r_u16)((red << 11) | (((green << 1) | (green >> 4)) << 5) | blue);
-                }
+            for (int x = 0; x < rectW; x++)
+                { const r_u32 v = row[(sourceX + x) & 1023], red = v & 31, green = (v >> 5) & 31, blue = (v >> 10) & 31; o[x] = (r_u16)((red << 11) | (((green << 1) | (green >> 4)) << 5) | blue); }
         else
             {
             const r_u8* bytes = (const r_u8*)row; const int base = (iDispX & 1023) * 2;
-            for (int x = 0; x < w; x++)
-                {
-                const r_u8* p = bytes + ((base + x * 3) & 2047);
-                o[x] = (r_u16)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
-                }
+            for (int x = 0; x < rectW; x++)
+                { const r_u8* p = bytes + ((base + (firstX + x) * 3) & 2047); o[x] = (r_u16)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3)); }
             }
         }
     }
