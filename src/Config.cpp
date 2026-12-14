@@ -59,10 +59,10 @@ void ConfigLoad(RFs& aFs, TPsxConfig& c)
     RFile f;
     if (f.Open(aFs, KCfgFile, EFileRead) == KErrNone)
         {
-        // Versi 1 memakai nilai 3 untuk Auto; versi 2 memakai nilai 3 untuk Portrait terbalik.
+        // Versi 1: Auto bernilai 3; versi 2: empat mode manual; versi 3: Auto menjadi nilai 0.
         TBuf8<256> b; f.Read(b); f.Close();
         TLex8 lex(b); TInt o = EOrientLandscape, w, fs, port, version = 1;
-        lex.SkipSpace(); if (lex.Val(o) == KErrNone && o >= 0 && o <= 3) c.iOrient = (TOrientMode)o;
+        lex.SkipSpace(); lex.Val(o);
         lex.SkipSpace(); if (lex.Val(w) == KErrNone) c.iWallpaper = w;
         lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); if (t.Length()) c.iLang.Copy(t); }
         lex.SkipSpace(); if (lex.Val(fs) == KErrNone) c.iFrameSkip = fs;
@@ -73,7 +73,25 @@ void ConfigLoad(RFs& aFs, TPsxConfig& c)
         lex.SkipSpace(); { TInt vm; if (lex.Val(vm) == KErrNone && vm >= 0 && vm < EViewModeCount) c.iViewMode = vm; }
         lex.SkipSpace(); { TInt cm; if (lex.Val(cm) == KErrNone && cm >= 0 && cm < ECpuModeCount) c.iCpuMode = cm; }
         lex.SkipSpace(); if (lex.Val(version) != KErrNone) version = 1;
-        if (version < 2 && o == 3) c.iOrient = EOrientLandscape; // migrasi Auto lama ke perilaku tetap landscape
+
+        if (version < 2)
+            {
+            // Konfigurasi lama dari main: Portrait=0, Landscape=1, LandscapeFlip=2, Auto=3.
+            if (o == 0) c.iOrient = EOrientPortrait;
+            else if (o == 1) c.iOrient = EOrientLandscape;
+            else if (o == 2) c.iOrient = EOrientLandscapeFlip;
+            else if (o == 3) c.iOrient = EOrientAuto;
+            }
+        else if (version == 2)
+            {
+            // Format cabang empat mode manual sebelumnya.
+            if (o == 0) c.iOrient = EOrientPortrait;
+            else if (o == 1) c.iOrient = EOrientLandscape;
+            else if (o == 2) c.iOrient = EOrientLandscapeFlip;
+            else if (o == 3) c.iOrient = EOrientPortraitFlip;
+            }
+        else if (o >= EOrientAuto && o <= EOrientPortraitFlip)
+            c.iOrient = (TOrientMode)o;
         }
     else
         {   // pertama kali: pakai E: bila ada, kalau tidak C:
@@ -92,6 +110,6 @@ void ConfigSave(RFs& aFs, const TPsxConfig& c)
     else bios.Copy(_L("-"));
     if (c.iGameDir.Length()) game.Copy(c.iGameDir);
     else game.Copy(_L("-"));
-    b.Format(_L8("%d %d %S %d %d %S %S %S %d %d 2"), (TInt)c.iOrient, c.iWallpaper, &lang, c.iFrameSkip, c.iNetPort, &drv, &bios, &game, c.iViewMode, c.iCpuMode);
+    b.Format(_L8("%d %d %S %d %d %S %S %S %d %d 3"), (TInt)c.iOrient, c.iWallpaper, &lang, c.iFrameSkip, c.iNetPort, &drv, &bios, &game, c.iViewMode, c.iCpuMode);
     f.Write(b); f.Close();
     }
