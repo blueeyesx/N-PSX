@@ -291,6 +291,8 @@ void CPsxCore::RunFrame()
             m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
             TLog::Write(m);
             m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%u [CPU=%u DMA=%u cheat=%u ext=%u] pg=%u flush=%u"), blk, blk ? blkInstr / blk : 0, fb, c->iDbgInval, c->iDbgInvCpu, c->iDbgInvDma, c->iDbgInvCheat, c->iDbgInvExternal, c->iDbgLastInvPage, c->iDbgFlush);
+            m.Format(_L8("SMC: hit=%u PC=%08x addr=%08x size=%u"), c->iDbgCodeWrites, c->iDbgLastWritePc, c->iDbgLastWriteAddr, c->iDbgLastWriteSize);
+            TLog::Write(m);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
             const TUint sectorsNow = (TUint)c->Cd().iDbgSectors;
