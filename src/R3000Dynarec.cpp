@@ -343,6 +343,7 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
             if (t.pend) StR(rL, t.pend);
             if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
             if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
+            if (iCache2 > 0) E(StS(12, (int)offsetof(TR3000State, r) + 4 * iCache2));
             DPR(A_MOV, 0, 0, rC, LSL, 0); MovC(1, t.pc); MovC(2, t.delay ? 1u : 0u); MovC(3, (r_u32)t.code); Call(iH.fault);
             }
         else
@@ -350,6 +351,7 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
             if (t.pend) StR(rL, t.pend);
             if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
             if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
+            if (iCache2 > 0) E(StS(12, (int)offsetof(TR3000State, r) + 4 * iCache2));
             MovC(0, t.pc + 4u); E(StS(0, kOffPc)); DPI(A_ADD, 0, 0, 4); E(StS(0, kOffNpc)); MovC(0, 0); E(StS(0, kOffInDelay));
             }
         MovC(0, (r_u32)(t.idx + 1)); E(0xE8BD5FF0u); E(0xE12FFF1Eu);
