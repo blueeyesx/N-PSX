@@ -138,9 +138,41 @@ static bool SameState(CR3000& a, CR3000& b, const char* what)
     return ok;
     }
 
+
+static void SelfModifyingCodeTest()
+    {
+    const unsigned code = 0x80010000u;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok aman untuk native: dua ALU, jump ke dirinya sendiri, delay slot NOP.
+    Put32(ramA, code, I(9, 0, 8, 1)); Put32(ramB, code, I(9, 0, 8, 1));
+    Put32(ramA, code + 4, I(9, 0, 9, 2)); Put32(ramB, code + 4, I(9, 0, 9, 2));
+    Put32(ramA, code + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramB, code + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramA, code + 12, 0); Put32(ramB, code + 12, 0);
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    a.Run(32); b.Run(32);
+    if (b.iDbgNativeBlocks == 0) { printf("GAGAL: SMC: blok native belum dieksekusi\\n"); exit(1); }
+    // Ubah instruksi pertama setelah blok lama sudah masuk cache.
+    a.Write32(code, I(9, 0, 8, 7)); b.Write32(code, I(9, 0, 8, 7));
+    a.SetPc(code); b.SetPc(code);
+    a.Run(8); b.Run(8);
+    if (a.iDbgInval == 0 || b.iDbgInval == 0) { printf("GAGAL: SMC: halaman kode tidak dibatalkan\\n"); exit(1); }
+    if (!SameState(a, b, "self-modifying code") || a.s.r[8] != 7 || b.s.r[8] != 7)
+        { printf("GAGAL: SMC: instruksi baru tidak dijalankan\\n"); exit(1); }
+    printf("LULUS: self-modifying code membatalkan blok lama dan menjalankan instruksi baru\\n");
+    }
+
 int main(int argc, char** argv)
     {
     const int programs = argc > 1 ? atoi(argv[1]) : 300;
+    SelfModifyingCodeTest();
     CDynarec::THelpers h = { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u };
     int bad = 0; long totalInstr = 0, nativeInstr = 0, nativeBlocks = 0, compiled = 0;
     for (int p = 0; p < programs; p++)
