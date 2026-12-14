@@ -26,6 +26,9 @@ public:
     // caller owns guest-register mapping and guarantees the mapped $zero register is zero.
     // aTempHost is a scratch register for variable shifts and must not alias aRtHost.
     bool EmitMipsAlu(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aRtHost, unsigned aTempHost);
+    // Emit selected MIPS-I immediate ALU instructions. aTempHost must not alias aRsHost
+    // for operations that read Rs; it may alias Rd. LUI does not read Rs.
+    bool EmitMipsImmediate(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aTempHost);
     bool EmitBranch(unsigned aCond, TArmSize& aPatchWord);
     bool PatchBranch(TArmSize aPatchWord, TArmSize aTargetWord);
 private:
