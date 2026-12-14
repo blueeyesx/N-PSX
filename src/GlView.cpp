@@ -11,6 +11,17 @@ static const char* KMenuKeys[] = { "play","load_game","save_state","load_state",
     "orientation","keymap","cover","wallpaper","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
 static TPtrC8 CpuKey(TInt aMode) { return aMode == ECpuInterp ? _L8("cpu_interp") : (aMode == ECpuDynarec ? _L8("cpu_dynarec") : _L8("cpu_blocks")); }
+static TPtrC8 OrientationKey(TInt aMode)
+    {
+    switch (aMode)
+        {
+        case EOrientAuto:           return _L8("auto_sensor");
+        case EOrientLandscape:     return _L8("landscape");
+        case EOrientPortrait:      return _L8("portrait");
+        case EOrientLandscapeFlip: return _L8("landscape_flip");
+        default:                   return _L8("portrait_flip");
+        }
+    }
 static const TInt KFrameUs = 1000;          // timer Symbian berdetak ~15,6 ms: periode kecil = langkah beruntun; kecepatan dibatasi kredit waktu di Core
 static const TInt KCoverTex = 128;         // tekstur cover 128x128 (RGB565)
 static const TInt KWallTex  = 256;
@@ -325,7 +336,7 @@ void CGlView::DrawScene()
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
     glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);   // piksel, kiri-atas = (0,0)
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-    if (iEff == EOrientLandscapeFlip)                                 // landscape terbalik 180 derajat
+    if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)     // mode terbalik diputar 180 derajat
         { glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0); }
     switch (iScreen)
         {
@@ -369,6 +380,7 @@ void CGlView::DrawMenu()
         if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
             { label.Append(_L(": ")); label.Append(iUi.I18n().T(CpuKey(iUi.Cfg().iCpuMode))); }
         if (key == _L8("language")) { label.Append(_L(": ")); label.Append(iUi.Cfg().iLang == _L("id") ? _L("Indonesia") : _L("English")); }
+        if (key == _L8("orientation")) { label.Append(_L(": ")); label.Append(iUi.I18n().T(OrientationKey(iUi.Cfg().iOrient))); }
         // Baris fokus tetap memakai TitleFont (lebih besar); baris lain memakai LegendFont.
         iText->Draw(label, W/10 + 11, y + (i == iSel ? 0 : 2), i == iSel, 1, 1, 1);
         }
@@ -620,7 +632,7 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
                                                 CheatsLoad(ui.Fs(), iCore->GameName(), a, v); iCore->SetCheats(a, v); a.Close(); v.Close(); }
             else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }
             else if (k == _L8("wallpaper"))   SetWallpaper(ui.Cfg().iWallpaper + 1);
-            else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 4));
+            else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 5));
             else if (k == _L8("language"))    { ui.CycleLanguage(); ShowToast(ui.Cfg().iLang == _L("id") ? _L("Bahasa: Indonesia") : _L("Language: English")); }
             else if (k == _L8("send_log"))    TLog::SendL();
             else if (k == _L8("exit"))        ui.HandleCommandL(ECmdExit);
