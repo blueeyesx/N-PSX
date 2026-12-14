@@ -194,13 +194,20 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/output/NPSX.exe"
 
       - name: Install Wine (makesis/makekeys/signsis are Windows .exe wrappers)
+        timeout-minutes: 18
         run: |
           set -euo pipefail
-          sudo apt-get install -y --no-install-recommends wine wine32:i386 xvfb
+          echo "=== Installing Wine packages (15-minute hard limit, apt retries enabled) ==="
+          timeout --signal=TERM --kill-after=60s 15m \
+            sudo apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 \
+            install -y --no-install-recommends wine wine32:i386 xvfb
+          echo "=== Wine package installation completed ==="
           wine --version
           export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
-          # Inisialisasi prefix saja; wineserver tidak ada di PATH pada Ubuntu ini.
-          xvfb-run -a wineboot --init || true
+          # Inisialisasi prefix dengan batas waktu agar job tidak menggantung.
+          timeout --signal=TERM --kill-after=15s 2m xvfb-run -a wineboot --init || {
+            echo "::warning::wineboot initialization did not finish; continuing to packaging."
+          }
           sleep 3
 
       - name: Package SIS and self-sign SISX
