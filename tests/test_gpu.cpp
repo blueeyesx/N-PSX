@@ -76,10 +76,10 @@ int main()
       CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 0 && dy == 0 && dw == 1024 && dh == 512, "dirty awal direset penuh dengan aman");
       gpu.Gp0(0x020000FF); gpu.Gp0(XY(32, 40)); gpu.Gp0(XY(16, 16));
       CHECK(CGpu::TakeDirtyRect(dx, dy, dw, dh) && dx == 32 && dy == 40 && dw == 16 && dh == 16, "dirty rectangle mengikuti area fill");
-      r_u16 small[16 * 16]; memset(small, 0, sizeof(small));
-      gpu.ConvertRect(small, 16, dx, dy, dw, dh);
-      CHECK(small[0] == 0xF800 && small[15 * 16 + 15] == 0xF800, "konversi rectangle RGB565 rapat");
-      CHECK(small[16] == 0, "konversi rectangle tidak menulis baris di luar buffer"); }
+      r_u16 small[18 * 16]; memset(small, 0, sizeof(small));
+      gpu.ConvertRect(small, 18, dx, dy, dw, dh);
+      CHECK(small[0] == 0xF800 && small[15 * 18 + 15] == 0xF800, "konversi rectangle RGB565 dengan stride rapat");
+      CHECK(small[16] == 0 && small[17] == 0 && small[16 + 18] == 0, "konversi rectangle menjaga padding stride"); }
     
     // --- DMA lewat bus ---
     { CPsxBus bus; memset(ram, 0, sizeof(ram)); memset(bios, 0, sizeof(bios)); bus.SetMemory(ram, bios); bus.SetGpu(&gpu); bus.Reset();
