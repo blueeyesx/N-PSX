@@ -25,7 +25,7 @@ static bool EncImm(r_u32 v, r_u32& enc)
     }
 
 CDynarec::CDynarec(r_u32* aBuf, r_u32 aWords, const THelpers& aH, void (*aFlush)(const r_u32*, const r_u32*))
-    : iFull(false), iCompiled(0), iWordsEmitted(0), iBuf(aBuf), iWords(aWords), iUsed(0), iH(aH), iFlush(aFlush), iP(0), iEnd(0), iOver(false), iNStub(0), iCache0(-1), iCache1(-1), iBase(0) {}
+    : iFull(false), iCompiled(0), iWordsEmitted(0), iBuf(aBuf), iWords(aWords), iUsed(0), iH(aH), iFlush(aFlush), iP(0), iEnd(0), iOver(false), iNStub(0), iCache0(-1), iCache1(-1), iCache2(-1), iBase(0) {}
 
 bool CDynarec::Supported(const CR3000::TOp* ops, int n)
     {
@@ -50,8 +50,6 @@ static bool CacheSafe(const CR3000::TOp* ops, int n)
             case OP_XOR: case OP_NOR: case OP_SLT: case OP_SLTU:
             case OP_ADDIU: case OP_SLTI: case OP_SLTIU:
             case OP_ANDI: case OP_ORI: case OP_XORI: case OP_LUI:
-            case OP_LB: case OP_LBU: case OP_LH: case OP_LHU: case OP_LW:
-            case OP_SB: case OP_SH: case OP_SW:
             case OP_BEQ: case OP_BNE: case OP_BLEZ: case OP_BGTZ:
             case OP_REGIMM: case OP_J: case OP_JAL: case OP_JR: case OP_JALR:
                 break;
@@ -87,8 +85,9 @@ void CDynarec::DPI(int op, int rd, int rn, r_u32 v, int cond, int s)
         if (op == A_SUB && EncImm(0u - v, enc)) { E((r_u32)cond << 28 | 1u << 25 | (r_u32)A_ADD << 21 | (r_u32)rn << 16 | (r_u32)rd << 12 | enc); return; }
         if (op == A_AND && EncImm(~v, enc)) { E((r_u32)cond << 28 | 1u << 25 | (r_u32)A_BIC << 21 | (r_u32)rn << 16 | (r_u32)rd << 12 | enc); return; }
         }
-    MovC(12, v);
-    DPR(op, rd, rn, 12, LSL, 0, cond, s);
+    const int tmp = iCache2 > 0 ? 3 : 12;                       // r12 menjadi cache ketiga pada blok ALU murni
+    MovC(tmp, v);
+    DPR(op, rd, rn, tmp, LSL, 0, cond, s);
     }
 
 int CDynarec::Br(int cond) { const int at = Pos(); E((r_u32)cond << 28 | 0x0A000000u); return at; }
@@ -105,6 +104,7 @@ void CDynarec::LdR(int rd, int n)
     if (n == 0) MovC(rd, 0);
     else if (n == iCache0) DPR(A_MOV, rd, 0, 10, LSL, 0);
     else if (n == iCache1) DPR(A_MOV, rd, 0, 11, LSL, 0);
+    else if (n == iCache2) DPR(A_MOV, rd, 0, 12, LSL, 0);
     else E(0xE5900000u | (r_u32)rS << 16 | (r_u32)rd << 12 | (r_u32)(4 * n));
     }
 void CDynarec::StR(int rs, int n)
@@ -112,6 +112,7 @@ void CDynarec::StR(int rs, int n)
     if (n == 0) return;
     if (n == iCache0) DPR(A_MOV, 10, 0, rs, LSL, 0);
     else if (n == iCache1) DPR(A_MOV, 11, 0, rs, LSL, 0);
+    else if (n == iCache2) DPR(A_MOV, 12, 0, rs, LSL, 0);
     else E(0xE5800000u | (r_u32)rS << 16 | (r_u32)rs << 12 | (r_u32)(4 * n));
     }
 static inline r_u32 LdS(int rd, int off) { return 0xE5900000u | (r_u32)rS << 16 | (r_u32)rd << 12 | (r_u32)off; }
@@ -127,12 +128,12 @@ void CDynarec::Stub(int cond, int kind, int idx, int code, bool addr, int pend, 
 // ---- kompilasi satu blok ----
 const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, int n)
     {
-    iCache0 = -1; iCache1 = -1;
+    iCache0 = -1; iCache1 = -1; iCache2 = -1;
     if (!Supported(ops, n)) return 0;
     if (iUsed + (r_u32)n * 64u + 512u > iWords) { iFull = true; return 0; }
 
-    // Pilih dua register dengan frekuensi pemakaian tertinggi. Cache hanya
-    // diaktifkan pada blok ALU/branch murni agar tidak perlu spill di helper.
+    // Pilih tiga register yang paling sering dipakai. Cache hanya diaktifkan
+    // pada blok ALU/branch murni tanpa helper, agar r10-r12 aman sepanjang blok.
     if (CacheSafe(ops, n))
         {
         int uses[32]; for (int k = 0; k < 32; k++) uses[k] = 0;
@@ -176,14 +177,16 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
                     break;
                 }
             }
-        int first = -1, second = -1;
+        int best[3] = { -1, -1, -1 };
         for (int k = 1; k < 32; k++)
             {
-            if (first < 0 || uses[k] > uses[first]) { second = first; first = k; }
-            else if (second < 0 || uses[k] > uses[second]) second = k;
+            if (best[0] < 0 || uses[k] > uses[best[0]]) { best[2] = best[1]; best[1] = best[0]; best[0] = k; }
+            else if (best[1] < 0 || uses[k] > uses[best[1]]) { best[2] = best[1]; best[1] = k; }
+            else if (best[2] < 0 || uses[k] > uses[best[2]]) best[2] = k;
             }
-        if (first >= 0 && uses[first] >= 3) iCache0 = first;
-        if (second >= 0 && uses[second] >= 3) iCache1 = second;
+        if (best[0] >= 0 && uses[best[0]] >= 3) iCache0 = best[0];
+        if (best[1] >= 0 && uses[best[1]] >= 3) iCache1 = best[1];
+        if (best[2] >= 0 && uses[best[2]] >= 3) iCache2 = best[2];
         }
 
     iBase = iBuf + iUsed; iP = iBase; iEnd = iBuf + iWords; iOver = false; iNStub = 0;
@@ -194,6 +197,7 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
     DPR(A_MOV, rC, 0, 0, LSL, 0); DPR(A_MOV, rS, 0, 1, LSL, 0); DPR(A_MOV, rM, 0, 2, LSL, 0); DPR(A_MOV, rP, 0, 3, LSL, 0);
     if (iCache0 > 0) E(LdS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
     if (iCache1 > 0) E(LdS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
+    if (iCache2 > 0) E(LdS(12, (int)offsetof(TR3000State, r) + 4 * iCache2));
     int pend = 0;                                                           // reg MIPS yang tujuan load tertunda dari instruksi sebelumnya (nilainya di r8)
     for (int i = 0; i < n && !iOver; i++)
         {
@@ -322,6 +326,7 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
     // Spill sekali per blok, bukan LOAD/STORE pada setiap instruksi MIPS.
     if (iCache0 > 0) E(StS(10, (int)offsetof(TR3000State, r) + 4 * iCache0));
     if (iCache1 > 0) E(StS(11, (int)offsetof(TR3000State, r) + 4 * iCache1));
+    if (iCache2 > 0) E(StS(12, (int)offsetof(TR3000State, r) + 4 * iCache2));
     if (hasBr) { E(StS(rB, kOffPc)); DPI(A_ADD, 0, rB, 4); E(StS(0, kOffNpc)); }
     else { MovC(0, pc0 + 4u * (r_u32)n); E(StS(0, kOffPc)); DPI(A_ADD, 0, 0, 4); E(StS(0, kOffNpc)); }
     MovC(0, 0); E(StS(0, kOffInDelay));
@@ -349,8 +354,8 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
             }
         MovC(0, (r_u32)(t.idx + 1)); E(0xE8BD5FF0u); E(0xE12FFF1Eu);
         }
-    if (iOver) { iCache0 = -1; iCache1 = -1; iFull = true; return 0; }
-    iCache0 = -1; iCache1 = -1;
+    if (iOver) { iCache0 = -1; iCache1 = -1; iCache2 = -1; iFull = true; return 0; }
+    iCache0 = -1; iCache1 = -1; iCache2 = -1;
     const int words = Pos();
     iUsed += (r_u32)words; iWordsEmitted += (r_u32)words; iCompiled++;
     if (iFlush) iFlush(iBase, iBase + words);
