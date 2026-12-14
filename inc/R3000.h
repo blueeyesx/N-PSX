@@ -99,7 +99,20 @@ protected:
     r_u32 iCurPage;
     TBlock* iTable[KTable]; TBlock* iPageHead[KPages];
     r_u32 iPageLo[KPages], iPageHi[KPages];      // rentang byte kode yang sudah dikompilasi per halaman (tulis data di luar rentang tidak membatalkan blok)
-    inline bool CodeHit(r_u32 aOff, r_u32 aLen) const { r_u32 pg = aOff >> 12; return iPageHead[pg] && aOff + aLen > iPageLo[pg] && aOff < iPageHi[pg]; }
+    inline bool CodeHit(r_u32 aOff, r_u32 aLen) const
+        {
+        const r_u32 pg = aOff >> 12;
+        if (!iPageHead[pg] || aOff + aLen <= iPageLo[pg] || aOff >= iPageHi[pg]) return false;
+        // Rentang min/max hanya penyaring cepat. Pastikan penulisan benar-benar
+        // menimpa instruksi blok, bukan celah data di antara blok pada halaman yang sama.
+        for (const TBlock* b = iPageHead[pg]; b; b = b->nextInPage)
+            {
+            const r_u32 start = (b->pc & 0x1FFFFFFFu) & KRamMask;
+            const r_u32 end = start + (r_u32)(b->len ? b->len : 1) * 4u;
+            if (aOff + aLen > start && aOff < end) return true;
+            }
+        return false;
+        }
     r_u8* iArena; r_u32 iArenaUsed;
     // Deteksi loop tunggu (busy-wait, mis. menunggu VBLANK): loop pendek tanpa store yang satu iterasinya tidak mengubah register apa pun.
     // Perangkat hanya maju di antara irisan RunTimed, jadi sisa irisan itu akan menghasilkan keadaan yang persis sama -> dilewati (waktu tetap maju).
