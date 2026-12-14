@@ -4,8 +4,9 @@
 
 static inline r_u32 SignExt16(r_u32 v) { return (r_u32)(r_s32)(r_s16)(v & 0xFFFF); }
 
-CR3000::CR3000() : iInstrTotal(0), iDbgBlocks(0), iDbgBlockInstr(0), iDbgFault(0), iDbgInval(0), iDbgStepFallback(0), iDbgFlush(0), iRam(0), iBios(0), iCurPc(0), iCurBd(0), iLr(0), iLv(0), iGte(0), iIrqCheck(true), iUseBlocks(false), iBlockExact(false), iSmc(false), iFaulted(false), iCurPage(0xFFFF), iArena(new r_u8[KArenaBytes]), iArenaUsed(0), iIdleBlk(0), iSpinCnt(0), iSpinState(0), iDbgIdleSkips(0), iDbgIdleInstr(0), iIdleSkip(true), iDyn(0), iNativeHook(0), iDbgNativeBlocks(0), iDbgNativeInstr(0)
+CR3000::CR3000() : iInstrTotal(0), iDbgBlocks(0), iDbgBlockInstr(0), iDbgFault(0), iDbgInval(0), iDbgStepFallback(0), iDbgFlush(0), iDbgLinkHits(0), iRam(0), iBios(0), iCurPc(0), iCurBd(0), iLr(0), iLv(0), iGte(0), iIrqCheck(true), iUseBlocks(false), iBlockExact(false), iSmc(false), iFaulted(false), iCurPage(0xFFFF), iArena(new r_u8[KArenaBytes]), iArenaUsed(0), iIdleBlk(0), iSpinCnt(0), iSpinState(0), iDbgIdleSkips(0), iDbgIdleInstr(0), iIdleSkip(true), iDyn(0), iNativeHook(0), iDbgNativeBlocks(0), iDbgNativeInstr(0)
     {
+    iLinkEpoch = 1; for (int k = 0; k < 4; k++) iHotBlocks[k] = 0;
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
     for (unsigned i = 0; i < sizeof(s); i++) ((r_u8*)&s)[i] = 0;

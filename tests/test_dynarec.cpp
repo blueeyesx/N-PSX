@@ -138,9 +138,159 @@ static bool SameState(CR3000& a, CR3000& b, const char* what)
     return ok;
     }
 
+
+static void SelfModifyingCodeTest()
+    {
+    const unsigned code = 0x80010000u;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok aman untuk native: dua ALU, jump ke dirinya sendiri, delay slot NOP.
+    Put32(ramA, code, I(9, 0, 8, 1)); Put32(ramB, code, I(9, 0, 8, 1));
+    Put32(ramA, code + 4, I(9, 0, 9, 2)); Put32(ramB, code + 4, I(9, 0, 9, 2));
+    Put32(ramA, code + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramB, code + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramA, code + 12, 0); Put32(ramB, code + 12, 0);
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    a.Run(32); b.Run(32);
+    if (b.iDbgNativeBlocks == 0) { printf("GAGAL: SMC: blok native belum dieksekusi\\n"); exit(1); }
+    // Ubah instruksi pertama setelah blok lama sudah masuk cache.
+    a.Write32(code, I(9, 0, 8, 7)); b.Write32(code, I(9, 0, 8, 7));
+    a.SetPc(code); b.SetPc(code);
+    a.Run(8); b.Run(8);
+    if (a.iDbgInval == 0 || b.iDbgInval == 0) { printf("GAGAL: SMC: halaman kode tidak dibatalkan\\n"); exit(1); }
+    if (!SameState(a, b, "self-modifying code") || a.s.r[8] != 7 || b.s.r[8] != 7)
+        { printf("GAGAL: SMC: instruksi baru tidak dijalankan\\n"); exit(1); }
+    printf("LULUS: self-modifying code membatalkan blok lama dan menjalankan instruksi baru\\n");
+    }
+
+
+static void NativeIrqBoundaryTest()
+    {
+    const unsigned code = 0x80010000u;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok native ALU + jump lokal; handler meng-ack interrupt lalu kembali.
+    const unsigned prog[] = {
+        I(9, 8, 8, 1),                                      // addiu t0,t0,1
+        (2u << 26) | ((code >> 2) & 0x03FFFFFFu),           // j code
+        I(9, 9, 9, 1),                                      // delay: addiu t1,t1,1
+        0
+    };
+    const unsigned handler[] = {
+        0x401A7000u, 0x3C1B1F80u, 0xAF601070u,
+        0x275A0004u, 0x03400008u, 0x42000010u
+    };
+    for (unsigned i = 0; i < sizeof(prog) / 4; i++)
+        { Put32(ramA, code + i * 4, prog[i]); Put32(ramB, code + i * 4, prog[i]); }
+    for (unsigned i = 0; i < sizeof(handler) / 4; i++)
+        { Put32(ramA, 0x80000080u + i * 4, handler[i]); Put32(ramB, 0x80000080u + i * 4, handler[i]); }
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = b.s.cop0[12] = 0x401u;
+    a.s.imask = b.s.imask = 1u;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    a.Run(24); b.Run(24);
+    if (b.iDbgNativeBlocks == 0) { printf("GAGAL: IRQ boundary: blok native belum dijalankan\\n"); exit(1); }
+    a.RaiseIrq(0); b.RaiseIrq(0);
+    a.Run(40); b.Run(40);
+    if (!SameState(a, b, "native IRQ boundary"))
+        { printf("GAGAL: IRQ boundary: state interpreter dan native berbeda\\n"); exit(1); }
+    printf("LULUS: IRQ eksternal pada batas irisan menghentikan jalur native dengan state tetap setara\\n");
+    }
+
+
+static void CrossBlockBranchTest()
+    {
+    const unsigned code = 0x80010000u, target = code + 0x20;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok A: tulis r8, lompat ke blok B, lalu isi delay slot.
+    Put32(ramA, code, I(9, 0, 8, 1)); Put32(ramB, code, I(9, 0, 8, 1));
+    Put32(ramA, code + 4, (2u << 26) | ((target >> 2) & 0x03FFFFFFu));
+    Put32(ramB, code + 4, (2u << 26) | ((target >> 2) & 0x03FFFFFFu));
+    Put32(ramA, code + 8, I(9, 0, 9, 2)); Put32(ramB, code + 8, I(9, 0, 9, 2));
+    // Blok B: tulis r10, naikkan r11, lalu kembali ke blok A.
+    Put32(ramA, target, I(9, 0, 10, 3)); Put32(ramB, target, I(9, 0, 10, 3));
+    Put32(ramA, target + 4, I(9, 11, 11, 1)); Put32(ramB, target + 4, I(9, 11, 11, 1));
+    Put32(ramA, target + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramB, target + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramA, target + 12, 0); Put32(ramB, target + 12, 0);
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    for (int i = 0; i < 8; i++)
+        {
+        a.Run(64); b.Run(64);
+        if (!SameState(a, b, "cross-block branch")) { printf("GAGAL: hasil antarblok berbeda\\n"); exit(1); }
+        }
+    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.iDbgLinkHits == 0 || b.s.r[8] == 0 || b.s.r[9] == 0 || b.s.r[10] != 3 || b.s.r[11] == 0)
+        { printf("GAGAL: cabang tidak mengeksekusi kedua blok native\\n"); exit(1); }
+    printf("LULUS: branch antarblok dan delay slot setara pada Dynarec dan Block Cache\\n");
+    }
+
+
+static void NativeRegisterJumpTest(bool link)
+    {
+    const unsigned code = 0x80010000u, target = code + 0x40;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Entry: JR/JALR ke target; delay slot menaikkan r9.
+    const unsigned jump = R(0, 8, 0, link ? 12 : 0, 0, link ? 9 : 8);
+    const unsigned entry[] = { jump, I(9, 9, 9, 1), 0, 0 };
+    // Target: naikkan r10, lalu kembali ke entry melalui J + delay slot.
+    const unsigned body[] = {
+        I(9, 10, 10, 1),
+        (2u << 26) | ((code >> 2) & 0x03FFFFFFu),
+        I(9, 11, 11, 1),
+        0
+    };
+    for (unsigned i = 0; i < 4; i++)
+        { Put32(ramA, code + i * 4, entry[i]); Put32(ramB, code + i * 4, entry[i]); }
+    for (unsigned i = 0; i < 4; i++)
+        { Put32(ramA, target + i * 4, body[i]); Put32(ramB, target + i * 4, body[i]); }
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.s.r[8] = b.s.r[8] = target;
+    a.SetPc(code); b.SetPc(code);
+    for (int i = 0; i < 12; i++)
+        {
+        a.Run(48); b.Run(48);
+        if (!SameState(a, b, link ? "native JALR" : "native JR"))
+            { printf("GAGAL: state JR/JALR berbeda\\n"); exit(1); }
+        }
+    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.s.r[9] == 0 || b.s.r[10] == 0 || b.s.r[11] == 0)
+        { printf("GAGAL: JR/JALR tidak mengeksekusi dua blok native\\n"); exit(1); }
+    if (link && b.s.r[12] != code + 8)
+        { printf("GAGAL: JALR link register salah: %08x\\n", b.s.r[12]); exit(1); }
+    printf("LULUS: native %s, target dinamis dan delay slot setara dengan interpreter\\n", link ? "JALR" : "JR");
+    }
+
+
 int main(int argc, char** argv)
     {
     const int programs = argc > 1 ? atoi(argv[1]) : 300;
+    SelfModifyingCodeTest();
+    NativeIrqBoundaryTest();
+    CrossBlockBranchTest();
+    NativeRegisterJumpTest(false);
+    NativeRegisterJumpTest(true);
     CDynarec::THelpers h = { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u };
     int bad = 0; long totalInstr = 0, nativeInstr = 0, nativeBlocks = 0, compiled = 0;
     for (int p = 0; p < programs; p++)

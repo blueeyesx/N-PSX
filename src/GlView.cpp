@@ -3,6 +3,10 @@
 #include "AppUi.h"
 #include "GlView.h"
 
+// Profil renderer: waktu GL dan volume transfer, dibaca/reset oleh Core setiap 150 langkah.
+extern r_u32 (*gProfClock)();
+unsigned gViewUploadUs = 0, gViewSwapUs = 0, gViewUploadBytes = 0, gViewUploadRows = 0, gViewUploadCalls = 0;
+
 static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
     "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
@@ -331,7 +335,9 @@ void CGlView::DrawScene()
         default:          DrawMenu();    break;
         }
     DrawToast();
+    const r_u32 swap0 = gProfClock ? gProfClock() : 0;
     eglSwapBuffers(iDisp, iSurf);
+    if (gProfClock) gViewSwapUs += (r_u32)(gProfClock() - swap0);
     }
 
 void CGlView::DrawMenu()
@@ -458,23 +464,31 @@ void CGlView::DrawGame()
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
 
-void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
+void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aX, TInt aY, TInt aWidth, TInt aHeight)
     {
-    // glTexImage2D mengalokasikan ulang + memutar (twiddle) seluruh tekstur setiap kali: puluhan ms di N95 (MBX).
-    // Alokasi sekali (atau saat ukuran berubah), selanjutnya glTexSubImage2D hanya untuk area tampil w x h (data rapat).
+    // Alokasi tekstur sekali; pembaruan berikutnya hanya mengunggah rectangle yang berubah.
     glBindTexture(GL_TEXTURE_2D, iTexGame);
     if (aTexW != iGameTexW || aTexH != iGameTexH)
         {
-        const TInt bytes = aTexW * aTexH * 2;
-        TUint16* blank = (TUint16*)User::Alloc(bytes);
-        if (!blank) return;                                               // memori kurang: lewati bingkai ini
-        Mem::FillZ(blank, bytes);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, blank);
-        User::Free(blank);
+        // Alokasikan storage tekstur langsung di driver. Frame pertama setelah perubahan
+        // mode display ditandai full-dirty oleh CGpu::UpdateDisplayRect(), sehingga
+        // glTexSubImage2D berikutnya mengisi seluruh area tanpa buffer kosong 256KB-1MB.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, NULL);
         iGameTexW = aTexW; iGameTexH = aTexH;
         }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);                                // lebar tampil selalu genap -> baris kelipatan 4 byte
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aDispW, aDispH, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    if (aX < 0) { aWidth += aX; aX = 0; }
+    if (aY < 0) { aHeight += aY; aY = 0; }
+    if (aX + aWidth > aDispW) aWidth = aDispW - aX;
+    if (aY + aHeight > aDispH) aHeight = aDispH - aY;
+    if (aWidth <= 0 || aHeight <= 0) return;
+    // RGB565 memakai 2 byte/piksel; alignment 2 menjaga stride rapat meski lebar ganjil.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    const r_u32 upload0 = gProfClock ? gProfClock() : 0;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, aX, aY, aWidth, aHeight, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    if (gProfClock) gViewUploadUs += (r_u32)(gProfClock() - upload0);
+    gViewUploadRows += (r_u32)aHeight;
+    gViewUploadBytes += (r_u32)(aWidth * aHeight * 2);
+    gViewUploadCalls++;
     iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
     }
 
