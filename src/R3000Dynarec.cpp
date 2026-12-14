@@ -25,7 +25,7 @@ static bool EncImm(r_u32 v, r_u32& enc)
     }
 
 CDynarec::CDynarec(r_u32* aBuf, r_u32 aWords, const THelpers& aH, void (*aFlush)(const r_u32*, const r_u32*))
-    : iFull(false), iCompiled(0), iWordsEmitted(0), iBuf(aBuf), iWords(aWords), iUsed(0), iH(aH), iFlush(aFlush), iP(0), iEnd(0), iOver(false), iNStub(0), iBase(0) {}
+    : iFull(false), iCompiled(0), iWordsEmitted(0), iBuf(aBuf), iWords(aWords), iUsed(0), iH(aH), iFlush(aFlush), iP(0), iEnd(0), iOver(false), iNStub(0), iCache0(-1), iCache1(-1), iBase(0) {}
 
 bool CDynarec::Supported(const CR3000::TOp* ops, int n)
     {
@@ -136,9 +136,39 @@ const r_u32* CDynarec::Compile(const CR3000::TBlock* b, const CR3000::TOp* ops, 
         int uses[32]; for (int k = 0; k < 32; k++) uses[k] = 0;
         for (int k = 0; k < n; k++)
             {
-            if (ops[k].rs) uses[ops[k].rs]++;
-            if (ops[k].rt) uses[ops[k].rt]++;
-            if (ops[k].rd) uses[ops[k].rd]++;
+            const CR3000::TOp& o = ops[k];
+            switch (o.id)
+                {
+                case OP_SLL: case OP_SRL: case OP_SRA:
+                    if (o.rt) uses[o.rt]++; if (o.rd) uses[o.rd]++; break;
+                case OP_SLLV: case OP_SRLV: case OP_SRAV:
+                case OP_ADDU: case OP_SUBU: case OP_AND: case OP_OR:
+                case OP_XOR: case OP_NOR: case OP_SLT: case OP_SLTU:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; if (o.rd) uses[o.rd]++; break;
+                case OP_MFHI: case OP_MFLO:
+                    if (o.rd) uses[o.rd]++; break;
+                case OP_MTHI: case OP_MTLO:
+                    if (o.rs) uses[o.rs]++; break;
+                case OP_MULT: case OP_MULTU:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
+                case OP_ADDIU: case OP_SLTI: case OP_SLTIU:
+                case OP_ANDI: case OP_ORI: case OP_XORI:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
+                case OP_LUI:
+                    if (o.rt) uses[o.rt]++; break;
+                case OP_BEQ: case OP_BNE:
+                    if (o.rs) uses[o.rs]++; if (o.rt) uses[o.rt]++; break;
+                case OP_BLEZ: case OP_BGTZ: case OP_JR:
+                    if (o.rs) uses[o.rs]++; break;
+                case OP_REGIMM:
+                    if (o.rs) uses[o.rs]++; if (o.rt & 0x10) uses[31]++; break;
+                case OP_JAL:
+                    uses[31]++; break;
+                case OP_JALR:
+                    if (o.rs) uses[o.rs]++; if (o.rd) uses[o.rd]++; break;
+                default:
+                    break;
+                }
             }
         int first = -1, second = -1;
         for (int k = 1; k < 32; k++)
