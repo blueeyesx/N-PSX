@@ -5,7 +5,13 @@ CI18n::~CI18n() { iKeys.ResetAndDestroy(); iVals.ResetAndDestroy(); }
 void CI18n::LoadL(RFs& aFs, const TDesC& aLang)
     {
     TFileName path(PsxDir(EDirLang)); path.Append(aLang); path.Append(_L(".txt"));
-    RFile f; if (f.Open(aFs, path, EFileRead) != KErrNone) return;
+    RFile f;
+    if (f.Open(aFs, path, EFileRead) != KErrNone)
+        {
+        // Installer menaruh paket bahasa di E:\\PSX\\lang; tetap temukan bila drive ROM dipindah.
+        path = _L("E:\\PSX\\lang\\"); path.Append(aLang); path.Append(_L(".txt"));
+        if (f.Open(aFs, path, EFileRead) != KErrNone) return;
+        }
     CleanupClosePushL(f);
     TInt size; f.Size(size);
     HBufC8* buf = HBufC8::NewLC(size); TPtr8 p = buf->Des(); f.Read(p);
