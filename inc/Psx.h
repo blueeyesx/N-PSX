@@ -25,7 +25,8 @@ TInt      PsxDrive();
 void      PsxMakeDirs(RFs& aFs);
 TBool     PsxNextDrive(RFs& aFs);    // pindah ke drive lokal berikutnya yang tersedia
 
-enum TOrientMode { EOrientPortrait, EOrientLandscape, EOrientLandscapeFlip, EOrientAuto };
+// Empat orientasi tetap; nilai 0-2 dipertahankan agar konfigurasi lama tetap kompatibel.
+enum TOrientMode { EOrientPortrait, EOrientLandscape, EOrientLandscapeFlip, EOrientPortraitFlip };
 enum TViewMode   { EViewList, EViewGrid2x2, EViewGrid2x3, EViewGrid3x3, EViewGrid3x4, EViewModeCount };
 // Mode eksekusi CPU. ECpuDynarec = dynarec ARM EKSPERIMENTAL (jatuh kembali ke cache blok bila chunk kode tak bisa dibuat).
 enum TCpuMode   { ECpuInterp, ECpuBlocks, ECpuDynarec, ECpuModeCount };
