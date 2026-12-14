@@ -36,6 +36,16 @@ bool CGpu::TakeDirtyRows(int& first, int& count)
     return true;
     }
 void CGpu::MarkDirty() { MarkFullDirty(); }
+void CGpu::MarkDirtyRows(int first, int count)
+    {
+    if (count <= 0) return;
+    if (first < 0) { count += first; first = 0; }
+    if (first >= 512 || count <= 0) return;
+    if (first + count > 512) count = 512 - first;
+    const int last = first + count - 1;
+    if (!gDirty) { gDirty = true; gDirtyY0 = first; gDirtyY1 = last; }
+    else { if (first < gDirtyY0) gDirtyY0 = first; if (last > gDirtyY1) gDirtyY1 = last; }
+    }
 
 void CGpu::UpdateDisplayRect()
     {
