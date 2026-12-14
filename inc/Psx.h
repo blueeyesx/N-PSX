@@ -76,7 +76,7 @@ class MPsxVideoSink
     {
 public:
     // aRgb565: bingkai RGB565 RAPAT (stride = aDispW, tinggi aDispH); aTexW x aTexH = ukuran tekstur GL yang dialokasikan (sub-gambar diunggah ke pojok kiri-atas)
-    virtual void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH) = 0;
+    virtual void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aFirstRow, TInt aRowCount) = 0;
     };
 
 class CSymFileReader;
