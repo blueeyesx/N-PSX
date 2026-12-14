@@ -24,13 +24,25 @@ void CPsxBus::Reset()
     }
 
 // Potong menjadi irisan kecil agar waktu CD-ROM maju seiring CPU
+// Profil ringan (diagnosis): jam mikrodetik diberikan oleh Core (NULL = mati). Hanya 1 dari 8 irisan diukur.
+r_u32 (*gProfClock)() = 0; r_u32 gProfUs[6]; r_u32 gProfSlices = 0;
+
 r_u32 CPsxBus::RunTimed(r_u32 count)
     {
+    static r_u32 sTick = 0;
     r_u32 done = 0;
     while (done < count)
         {
-        r_u32 n = count - done; if (n > 256) n = 256;
-        r_u32 ran = CR3000::Run(n); iCd.Advance(ran); iSpu.Advance(ran); TimersAdvance(ran); JoyAdvance(ran); if (iSpu.TakeIrq()) RaiseIrq(9); done += ran;
+        r_u32 n = count - done; if (n > 512) n = 512;
+        r_u32 ran;
+        if (gProfClock && (++sTick & 7) == 0)
+            {
+            const r_u32 t0 = gProfClock(); ran = CR3000::Run(n); const r_u32 t1 = gProfClock(); iCd.Advance(ran); const r_u32 t2 = gProfClock();
+            iSpu.Advance(ran); const r_u32 t3 = gProfClock(); TimersAdvance(ran); JoyAdvance(ran); const r_u32 t4 = gProfClock();
+            gProfUs[0] += t1 - t0; gProfUs[1] += t2 - t1; gProfUs[2] += t3 - t2; gProfUs[3] += t4 - t3; gProfSlices++;
+            }
+        else { ran = CR3000::Run(n); iCd.Advance(ran); iSpu.Advance(ran); TimersAdvance(ran); JoyAdvance(ran); }
+        if (iSpu.TakeIrq()) RaiseIrq(9); done += ran;
         }
     return done;
     }
@@ -78,7 +90,11 @@ void CPsxBus::IoWrite(r_u32 p, r_u32 v, int size)
         }
     CR3000::IoWrite(p, v, size);
     if (p >= kIoBase + kDmaBase && p < kIoBase + kDmaBase + 0x70 && (p & 0xF) == 8 && size == 4)   // CHCR kanal 0..6
-        DmaRun((int)((p - (kIoBase + kDmaBase)) >> 4));
+        {
+        const int dch = (int)((p - (kIoBase + kDmaBase)) >> 4);
+        if (gProfClock && dch == 2) { const r_u32 t0 = gProfClock(); DmaRun(dch); gProfUs[4] += gProfClock() - t0; }   // DMA GPU (rasterisasi) diukur penuh
+        else DmaRun(dch);
+        }
     }
 
 // ---------------- DMA ----------------

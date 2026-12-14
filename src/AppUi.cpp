@@ -37,6 +37,16 @@ void CPsxAppUi::ApplyOrientation(TOrientMode aEff)
     if (iView) { iView->SetExtentToWholeScreen(); iView->SetOrientation(aEff); }
     }
 
+// Menu "Language/Bahasa": bergilir English <-> Indonesia, disimpan di config, teks dimuat ulang dari lang\<kode>.txt
+void CPsxAppUi::CycleLanguage()
+    {
+    if (iCfg.iLang == _L("id")) iCfg.iLang = _L("en"); else iCfg.iLang = _L("id");
+    ConfigSave(iFs, iCfg);
+    delete iI18n; iI18n = NULL; iI18n = CI18n::NewL(iFs, iCfg.iLang);
+    if (iView) iView->ReloadLanguage();
+    TLog::Write(iCfg.iLang == _L("id") ? _L8("Bahasa: Indonesia") : _L8("Bahasa: English"));
+    }
+
 // Menu "Storage": pindah drive (C/E/F...) untuk BIOS, ISO, state, cover, dll.
 void CPsxAppUi::CycleDrive()
     {

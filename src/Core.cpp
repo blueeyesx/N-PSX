@@ -18,6 +18,8 @@ static const TInt KChunkInstr   = 4096;      // jarak pemeriksaan jam (~1 ms) da
 
 // penghitung kerja GPU (Gpu.cpp), hanya untuk log diagnosis
 extern unsigned gDbgPix, gDbgTri, gDbgRect, gDbgXfer;
+extern r_u32 (*gProfClock)(); extern r_u32 gProfUs[6]; extern r_u32 gProfSlices;
+static r_u32 ProfClock() { TTime t; t.UniversalTime(); return I64LOW(t.Int64()); }
 
 // Catat heap proses pada setiap tahap alokasi inti untuk diagnosis perangkat Symbian.
 static void LogCoreHeap(const TDesC8& aStage)
@@ -215,7 +217,7 @@ TBool CPsxCore::EnableDynarec()
     {
     if (!iDyn)
         {
-        const TInt bytes = 1024 * 1024;
+        const TInt bytes = 4 * 1024 * 1024;              // 4 MB: buffer 1 MB terlalu kecil (flush tiap beberapa detik)
         if (!iChunkOpen)
             {
             const TInt err = iCodeChunk.CreateLocalCode(bytes, bytes);
@@ -282,6 +284,7 @@ void CPsxCore::SetCheats(const RArray<TUint32>& a, const RArray<TUint16>& v)
 
 void CPsxCore::RunFrame()
     {
+    gProfClock = ProfClock;
     if (iBiosOk)
         {
         // Berbasis waktu nyata: jalankan CPU dalam potongan ~1 ms sampai jatah waktu (KStepTargetUs) habis atau kecepatan penuh PS1 tercapai.
@@ -325,6 +328,10 @@ void CPsxCore::RunFrame()
             TLog::Write(m);
             m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
+            m.Format(_L8("PROF (ms/150 langkah; CPU+GPU-DMA / CD / SPU / timer = irisan sampel x8): cpu=%d cd=%d spu=%d timer=%d | GPU-DMA=%d (bagian dari cpu)"),
+                     (TInt)(gProfUs[0] * 8 / 1000), (TInt)(gProfUs[1] * 8 / 1000), (TInt)(gProfUs[2] * 8 / 1000), (TInt)(gProfUs[3] * 8 / 1000), (TInt)(gProfUs[4] / 1000));
+            TLog::Write(m);
+            for (TInt q = 0; q < 6; q++) gProfUs[q] = 0;
             LogCoreHeap(_L8("game berjalan"));
             iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
             iStatNat0 = (TUint)c->iDbgNativeInstr; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;

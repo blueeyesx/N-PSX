@@ -351,6 +351,7 @@ void CGlView::DrawMenu()
         TBuf<64> label(iUi.I18n().T(key));
         if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
             { label.Append(_L(": ")); label.Append(iUi.I18n().T(CpuKey(iUi.Cfg().iCpuMode))); }
+        if (key == _L8("language")) { label.Append(_L(": ")); label.Append(iUi.Cfg().iLang == _L("id") ? _L("Indonesia") : _L("English")); }
         iText->Draw(label, W/10 + 10, y + 1, i == iSel, 1, 1, 1);
         }
     }
@@ -580,7 +581,7 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
             else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }
             else if (k == _L8("wallpaper"))   SetWallpaper(ui.Cfg().iWallpaper + 1);
             else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 4));
-            else if (k == _L8("language"))    { /* siklus en -> id -> ... lalu muat ulang CI18n dan iText->Reset() */ }
+            else if (k == _L8("language"))    { ui.CycleLanguage(); ShowToast(ui.Cfg().iLang == _L("id") ? _L("Bahasa: Indonesia") : _L("Language: English")); }
             else if (k == _L8("send_log"))    TLog::SendL();
             else if (k == _L8("exit"))        ui.HandleCommandL(ECmdExit);
             // "multiplayer": tampilkan submenu Wi-Fi/Bluetooth lalu panggil CNetplay::Start
