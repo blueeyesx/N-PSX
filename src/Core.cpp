@@ -320,7 +320,7 @@ void CPsxCore::RunFrame()
             TBuf8<200> m;
             m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
             TLog::Write(m);
-            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d native=%d%%"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush, iStatInstr ? (TInt)((TInt64)((TUint)c->iDbgNativeInstr - iStatNat0) * 100 / iStatInstr) : 0);
+            m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d native=%d%% link-hit=%u"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush, iStatInstr ? (TInt)((TInt64)((TUint)c->iDbgNativeInstr - iStatNat0) * 100 / iStatInstr) : 0, (TUint)c->iDbgLinkHits - iStatLink0);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
             m.Format(_L8("GPU: segitiga=%u rect=%u piksel~%uk xfer=%u | CD: sektor=%u baca-file=%u (%d ms)"), gDbgTri - iStatTri0, gDbgRect - iStatRect0, (gDbgPix - iStatPix0) / 1000, gDbgXfer - iStatXfer0,
@@ -334,7 +334,7 @@ void CPsxCore::RunFrame()
             for (TInt q = 0; q < 6; q++) gProfUs[q] = 0;
             LogCoreHeap(_L8("game berjalan"));
             iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
-            iStatNat0 = (TUint)c->iDbgNativeInstr; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
+            iStatNat0 = (TUint)c->iDbgNativeInstr; iStatLink0 = c->iDbgLinkHits; iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
             iStatPix0 = gDbgPix; iStatTri0 = gDbgTri; iStatRect0 = gDbgRect; iStatXfer0 = gDbgXfer;
             iStatSec0 = (TUint)c->Cd().iDbgSectors; iStatReads0 = reads; iStatReadUs0 = readUs;
             }
