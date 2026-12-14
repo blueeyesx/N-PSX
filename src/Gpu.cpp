@@ -6,25 +6,57 @@ static inline int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? 
 // ---- deteksi perubahan area tampil ----
 // Persegi tampil di VRAM (piksel 16-bit). Setiap gambar/transfer yang beririsan dengannya menyalakan gDirty.
 static bool gDirty = true;
+static int  gDirtyX0 = 0, gDirtyY0 = 0, gDirtyX1 = 1023, gDirtyY1 = 511;
 static int  gDvX0 = 0, gDvY0 = 0, gDvX1 = 1023, gDvY1 = 511;
+static bool gDv24 = false;
 // penghitung kerja untuk diagnosis log (murah: satu penjumlahan per segitiga/span)
 unsigned gDbgPix = 0, gDbgTri = 0, gDbgRect = 0, gDbgXfer = 0;
 
+static inline void MarkFullDirty()
+    { gDirty = true; gDirtyX0 = 0; gDirtyY0 = 0; gDirtyX1 = 1023; gDirtyY1 = 511; }
 static inline void MarkRect(int x0, int y0, int x1, int y1)
-    { if (!gDirty && x1 >= gDvX0 && x0 <= gDvX1 && y1 >= gDvY0 && y0 <= gDvY1) gDirty = true; }
-static inline void MarkWrapped(int x, int y, int w, int h)         // persegi VRAM yang boleh melewati tepi (wrap)
-    { if (x + w > 1024 || y + h > 512) MarkRect(0, 0, 1023, 511); else MarkRect(x, y, x + w - 1, y + h - 1); }
+    {
+    if (gDv24) { MarkFullDirty(); return; } // mode 24-bit tetap memakai jalur aman penuh
+    if (x1 < gDvX0 || x0 > gDvX1 || y1 < gDvY0 || y0 > gDvY1) return;
+    const int left = x0 > gDvX0 ? x0 : gDvX0, right = x1 < gDvX1 ? x1 : gDvX1;
+    const int top = y0 > gDvY0 ? y0 : gDvY0, bottom = y1 < gDvY1 ? y1 : gDvY1;
+    if (left <= right && top <= bottom)
+        {
+        const int ax = left - gDvX0, bx = right - gDvX0, ay = top - gDvY0, by = bottom - gDvY0;
+        if (!gDirty) { gDirty = true; gDirtyX0 = ax; gDirtyX1 = bx; gDirtyY0 = ay; gDirtyY1 = by; }
+        else { if (ax < gDirtyX0) gDirtyX0 = ax; if (bx > gDirtyX1) gDirtyX1 = bx; if (ay < gDirtyY0) gDirtyY0 = ay; if (by > gDirtyY1) gDirtyY1 = by; }
+        }
+    }
+static inline void MarkWrapped(int x, int y, int w, int h)
+    { if (x + w > 1024 || y + h > 512) MarkFullDirty(); else MarkRect(x, y, x + w - 1, y + h - 1); }
 
-bool CGpu::TakeDirty() { const bool d = gDirty; gDirty = false; return d; }
-void CGpu::MarkDirty() { gDirty = true; }
+bool CGpu::TakeDirtyRect(int& x, int& y, int& w, int& h)
+    {
+    if (!gDirty) { x = y = w = h = 0; return false; }
+    x = gDirtyX0; y = gDirtyY0; w = gDirtyX1 - gDirtyX0 + 1; h = gDirtyY1 - gDirtyY0 + 1;
+    gDirty = false; gDirtyX0 = 1023; gDirtyY0 = 511; gDirtyX1 = 0; gDirtyY1 = 0;
+    return true;
+    }
+void CGpu::MarkDirty() { MarkFullDirty(); }
+void CGpu::MarkDirtyRect(int x, int y, int w, int h)
+    {
+    if (w <= 0 || h <= 0) return;
+    if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
+    if (x >= 1024 || y >= 512 || w <= 0 || h <= 0) return;
+    if (x + w > 1024) w = 1024 - x; if (y + h > 512) h = 512 - y;
+    const int x1 = x + w - 1, y1 = y + h - 1;
+    if (!gDirty) { gDirty = true; gDirtyX0 = x; gDirtyX1 = x1; gDirtyY0 = y; gDirtyY1 = y1; }
+    else { if (x < gDirtyX0) gDirtyX0 = x; if (x1 > gDirtyX1) gDirtyX1 = x1; if (y < gDirtyY0) gDirtyY0 = y; if (y1 > gDirtyY1) gDirtyY1 = y1; }
+    }
 
 void CGpu::UpdateDisplayRect()
     {
     int w, h; DisplaySize(w, h);
     if (iDispMode & 0x10) w = w * 3 / 2;                                // mode 24-bit: 1 piksel = 1,5 kata 16-bit
+    gDv24 = (iDispMode & 0x10) != 0;
     gDvX0 = iDispX; gDvY0 = iDispY; gDvX1 = iDispX + w - 1; gDvY1 = iDispY + h - 1;
     if (gDvX1 > 1023 || gDvY1 > 511) { gDvX0 = 0; gDvY0 = 0; gDvX1 = 1023; gDvY1 = 511; }   // melewati tepi VRAM: anggap seluruh VRAM
-    gDirty = true;
+    MarkFullDirty();
     }
 
 CGpu::CGpu(r_u16* aVram) : iVram(aVram) { Reset(); }
@@ -79,39 +111,39 @@ void CGpu::DisplaySize(int& w, int& h) const
 void CGpu::Convert(r_u16* out, int stride) const
     {
     int w, h; DisplaySize(w, h);
-    if (iDispOff) { for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[y * stride + x] = 0; return; }
+    ConvertRect(out, stride, 0, 0, w, h);
+    }
+
+void CGpu::ConvertRect(r_u16* out, int stride, int firstX, int firstY, int rectW, int rectH) const
+    {
+    int w, h; DisplaySize(w, h);
+    if (firstX < 0) { rectW += firstX; firstX = 0; }
+    if (firstY < 0) { rectH += firstY; firstY = 0; }
+    if (firstX >= w || firstY >= h || rectW <= 0 || rectH <= 0) return;
+    if (firstX + rectW > w) rectW = w - firstX;
+    if (firstY + rectH > h) rectH = h - firstY;
+    if (iDispOff) { for (int y = 0; y < rectH; y++) for (int x = 0; x < rectW; x++) out[y * stride + x] = 0; return; }
     const bool bpp24 = (iDispMode & 0x10) != 0;
-    // jalur cepat: 2 piksel per kata 32-bit (butuh x awal genap, lebar genap, tidak melewati tepi VRAM, keluaran sejajar 4 byte)
-    const bool pairs = !bpp24 && ((iDispX & 1) == 0) && ((w & 1) == 0) && (iDispX + w <= 1024) && ((stride & 1) == 0) && ((((unsigned long)out) & 3) == 0);
-    for (int y = 0; y < h; y++)
+    const int sourceX = iDispX + firstX;
+    const bool pairs = !bpp24 && !(sourceX & 1) && !(rectW & 1) && sourceX + rectW <= 1024 && !(stride & 1) && ((((unsigned long)out) & 3) == 0);
+    for (int y = 0; y < rectH; y++)
         {
-        const r_u16* row = iVram + ((iDispY + y) & 511) * 1024;
+        const r_u16* row = iVram + ((iDispY + firstY + y) & 511) * 1024;
         r_u16* o = out + y * stride;
         if (pairs)
             {
-            const r_u32* s32 = (const r_u32*)(row + iDispX); r_u32* d32 = (r_u32*)o;
-            for (int i = 0, n = w >> 1; i < n; i++)
-                {
-                const r_u32 v = s32[i];
-                const r_u32 g = v & 0x03E003E0u;                                    // hijau 5-bit -> 6-bit (bit atas diulang)
-                d32[i] = ((v & 0x001F001Fu) << 11) | (g << 1) | ((g >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu);
-                }
+            const r_u32* s32 = (const r_u32*)(row + sourceX); r_u32* d32 = (r_u32*)o;
+            for (int i = 0, n = rectW >> 1; i < n; i++)
+                { const r_u32 v = s32[i], green = v & 0x03E003E0u; d32[i] = ((v & 0x001F001Fu) << 11) | (green << 1) | ((green >> 4) & 0x00200020u) | ((v >> 10) & 0x001F001Fu); }
             }
         else if (!bpp24)
-            for (int x = 0; x < w; x++)
-                {
-                r_u32 v = row[(iDispX + x) & 1023];
-                r_u32 r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
-                o[x] = (r_u16)((r << 11) | (((g << 1) | (g >> 4)) << 5) | b);
-                }
+            for (int x = 0; x < rectW; x++)
+                { const r_u32 v = row[(sourceX + x) & 1023], red = v & 31, green = (v >> 5) & 31, blue = (v >> 10) & 31; o[x] = (r_u16)((red << 11) | (((green << 1) | (green >> 4)) << 5) | blue); }
         else
             {
-            const r_u8* bytes = (const r_u8*)row; int base = (iDispX & 1023) * 2;
-            for (int x = 0; x < w; x++)
-                {
-                const r_u8* p = bytes + ((base + x * 3) & 2047);
-                o[x] = (r_u16)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
-                }
+            const r_u8* bytes = (const r_u8*)row; const int base = (iDispX & 1023) * 2;
+            for (int x = 0; x < rectW; x++)
+                { const r_u8* p = bytes + ((base + (firstX + x) * 3) & 2047); o[x] = (r_u16)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3)); }
             }
         }
     }
@@ -124,7 +156,7 @@ void CGpu::Gp1(r_u32 w)
         case 0x00: Reset(); break;
         case 0x01: iGot = iNeed = 0; iPolyline = false; break;
         case 0x02: iIrq = false; break;
-        case 0x03: iDispOff = (w & 1) != 0; gDirty = true; break;
+        case 0x03: iDispOff = (w & 1) != 0; MarkFullDirty(); break;
         case 0x04: iDmaDir = w & 3; break;
         case 0x05: iDispX = w & 0x3FF; iDispY = (w >> 10) & 0x1FF; UpdateDisplayRect(); break;
         case 0x08: iDispMode = w & 0x7F; UpdateDisplayRect(); break;
@@ -232,6 +264,21 @@ void CGpu::Execute()
 // ---------------- transfer VRAM ----------------
 void CGpu::XferWrite(r_u32 w)
     {
+    // Jalur umum dua piksel per kata: tanpa mask, tulis pasangan sekaligus
+    // bila keduanya berada pada baris VRAM yang sama dan tidak melewati tepi.
+    // Kondisi sempit ini menjaga perilaku wrap dan lebar ganjil tetap identik.
+    if (iXferIn && !iCheckMask && !iSetMask && iXcx + 1 < iXw)
+        {
+        const int x = (iXx + iXcx) & 1023, y = (iXy + iXcy) & 511;
+        if (x != 1023)
+            {
+            r_u16* d = iVram + y * 1024 + x;
+            d[0] = (r_u16)w; d[1] = (r_u16)(w >> 16);
+            iXcx += 2;
+            if (iXcx == iXw) { iXcx = 0; if (++iXcy == iXh) { iXferIn = false; MarkWrapped(iXx, iXy, iXw, iXh); } }
+            return;
+            }
+        }
     for (int k = 0; k < 2 && iXferIn; k++)
         {
         r_u16 px = (r_u16)(w >> (16 * k));

@@ -21,6 +21,7 @@ private:
     r_u32* iBuf; r_u32 iWords, iUsed; THelpers iH; void (*iFlush)(const r_u32*, const r_u32*);
     r_u32* iP; r_u32* iEnd; bool iOver;
     TStub iStubs[256]; int iNStub;
+    int iCache0, iCache1, iCache2;                             // MIPS reg cached in ARM r10/r11/r12, -1 = disabled
     void  E(r_u32 w) { if (iP < iEnd) *iP++ = w; else iOver = true; }
     int   Pos() const { return (int)(iP - iBase); }
     r_u32* iBase;
