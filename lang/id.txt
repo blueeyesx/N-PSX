@@ -34,3 +34,4 @@ cpu_dynarec=Dynarec ARM (belum tersedia)
 state_saved=State tersimpan
 state_loaded=State dimuat
 state_failed=Gagal memproses state
+language_changed=Bahasa diubah ke Indonesia
