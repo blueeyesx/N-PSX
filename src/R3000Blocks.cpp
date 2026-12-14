@@ -87,10 +87,12 @@ void CR3000::FlushBlocks()
     iArenaUsed = 0; iSmc = true; iDbgFlush++; IdleReset();
     }
 
-void CR3000::InvalidatePage(r_u32 pg)
+void CR3000::InvalidatePage(r_u32 pg, int source)
     {
     for (TBlock* b = iPageHead[pg]; b; b = b->nextInPage) { r_u32 i = HashPc(b->pc); if (iTable[i] == b) iTable[i] = 0; }
-    iPageHead[pg] = 0; iDbgInval++; IdleReset();
+    iPageHead[pg] = 0; iDbgInval++; iDbgLastInvPage = pg;
+    if (source == KInvCpu) iDbgInvCpu++; else if (source == KInvDma) iDbgInvDma++; else if (source == KInvCheat) iDbgInvCheat++; else iDbgInvExternal++;
+    IdleReset();
     if (pg == iCurPage) iSmc = true;                     // blok yang sedang berjalan ikut tertulis: hentikan di batas instruksi
     }
 
