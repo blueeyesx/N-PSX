@@ -102,8 +102,8 @@ protected:
     r_u32 iPageLo[KPages], iPageHi[KPages];      // rentang byte kode yang sudah dikompilasi per halaman (tulis data di luar rentang tidak membatalkan blok)
     inline bool CodeHit(r_u32 aOff, r_u32 aLen) const { r_u32 pg = aOff >> 12; return iPageHead[pg] && aOff + aLen > iPageLo[pg] && aOff < iPageHi[pg]; }
     r_u8* iArena; r_u32 iArenaUsed;
-    // Cache tautan dispatcher: blok terakhir yang menuju PC berikutnya.
-    TBlock* iLastBlock; r_u32 iLinkEpoch, iLastBlockEpoch, iLastTarget;
+    // Cache MRU kecil untuk target blok yang sering berulang; epoch membatalkan semua entri saat SMC/flush.
+    TBlock* iHotBlocks[4]; r_u32 iLinkEpoch;
     // Deteksi loop tunggu (busy-wait, mis. menunggu VBLANK): loop pendek tanpa store yang satu iterasinya tidak mengubah register apa pun.
     // Perangkat hanya maju di antara irisan RunTimed, jadi sisa irisan itu akan menghasilkan keadaan yang persis sama -> dilewati (waktu tetap maju).
     TBlock* iIdleBlk; r_u32 iSpinCnt; r_u32 iSpinState; r_u32 iSpinSnap[36];   // state: 0 menghitung, 1 snapshot diambil, 2 terbukti idle

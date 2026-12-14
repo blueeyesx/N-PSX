@@ -76,13 +76,13 @@ void CR3000::FlushBlocks()
     {
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
-    iArenaUsed = 0; iSmc = true; ++iLinkEpoch; iLastBlock = 0; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
+    iArenaUsed = 0; iSmc = true; ++iLinkEpoch; for (int k = 0; k < 4; k++) iHotBlocks[k] = 0; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
     }
 
 void CR3000::InvalidatePage(r_u32 pg)
     {
     for (TBlock* b = iPageHead[pg]; b; b = b->nextInPage) { r_u32 i = HashPc(b->pc); if (iTable[i] == b) iTable[i] = 0; }
-    iPageHead[pg] = 0; ++iLinkEpoch; iLastBlock = 0; iDbgInval++; IdleReset();
+    iPageHead[pg] = 0; ++iLinkEpoch; for (int k = 0; k < 4; k++) iHotBlocks[k] = 0; iDbgInval++; IdleReset();
     if (pg == iCurPage) iSmc = true;                     // blok yang sedang berjalan ikut tertulis: hentikan di batas instruksi
     }
 
@@ -145,11 +145,25 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
 
 CR3000::TBlock* CR3000::Lookup(r_u32 pc)
     {
-    const r_u32 index = HashPc(pc);                    // hitung hash sekali untuk lookup dan pengisian slot
+    // Cari dahulu di empat target terakhir. Ini menghindari hash-table lookup pada pola branch
+    // yang bolak-balik di antara beberapa blok panas (umum pada loop game PS1).
+    for (int k = 0; k < 4; k++)
+        if (iHotBlocks[k] && iHotBlocks[k]->pc == pc)
+            {
+            TBlock* hit = iHotBlocks[k];
+            for (int j = k; j > 0; j--) iHotBlocks[j] = iHotBlocks[j - 1];
+            iHotBlocks[0] = hit;
+            return hit;
+            }
+    const r_u32 index = HashPc(pc);
     TBlock*& slot = iTable[index];
-    if (slot && slot->pc == pc) return slot;
-    TBlock* b = Compile(pc);
-    if (b) slot = b;                                    // Compile bisa mengosongkan tabel bila arena penuh
+    TBlock* b = (slot && slot->pc == pc) ? slot : Compile(pc);
+    if (b)
+        {
+        if (slot != b) slot = b;                         // Compile bisa mengosongkan tabel bila arena penuh
+        for (int j = 3; j > 0; j--) iHotBlocks[j] = iHotBlocks[j - 1];
+        iHotBlocks[0] = b;
+        }
     return b;
     }
 
@@ -161,10 +175,9 @@ r_u32 CR3000::RunBlocks(r_u32 count)
     while (done < count)
         {
         if (iIrqCheck || s.inDelay || (s.pc & 3)) { StepInterp(); done++; continue; }  // jalur lambat, semantik persis interpreter
-        TBlock* b = (iLastBlock && iLastBlockEpoch == iLinkEpoch && iLastTarget == s.pc && iLastBlock->pc == s.pc) ? iLastBlock : Lookup(s.pc);
+        TBlock* b = Lookup(s.pc);
         if (!b || b->len == 0) { StepInterp(); done++; iDbgStepFallback++; continue; }
         if (iBlockExact && done + b->len > count) { StepInterp(); done++; continue; }
-        const r_u32 linkEpoch = iLinkEpoch;
         r_u32 e;
         if (iDyn && b->natState != 2)
             {
@@ -181,8 +194,6 @@ r_u32 CR3000::RunBlocks(r_u32 count)
             { iCurPage = b->page; iSmc = false; e = RunNative(b->native); iCurPage = 0xFFFF; iDbgNativeBlocks++; iDbgNativeInstr += e; }
         else e = ExecBlock(b);
         { done += e;
-          if (linkEpoch == iLinkEpoch) { iLastBlock = b; iLastTarget = s.pc; iLastBlockEpoch = linkEpoch; }
-          else iLastBlock = 0;
           iDbgBlocks++; iDbgBlockInstr += e;
           if (b->idleOk && iIdleSkip && !iBlockExact)
               {
