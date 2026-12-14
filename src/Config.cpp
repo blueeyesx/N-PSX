@@ -54,25 +54,26 @@ TBool PsxNextDrive(RFs& aFs)
 
 void ConfigLoad(RFs& aFs, TPsxConfig& c)
     {
-    c.iOrient = EOrientAuto; c.iWallpaper = 0; c.iLang = _L("en"); c.iFrameSkip = 2; c.iNetPort = 7777;
+    c.iOrient = EOrientLandscape; c.iWallpaper = 0; c.iLang = _L("en"); c.iFrameSkip = 2; c.iNetPort = 7777;
     c.iViewMode = EViewGrid3x3; c.iCpuMode = ECpuBlocks; c.iDrive = 'E'; c.iBiosDir.Zero(); c.iGameDir.Zero();
     RFile f;
     if (f.Open(aFs, KCfgFile, EFileRead) == KErrNone)
         {
-        // format: orient wallpaper lang frameskip port drive biosdir gamedir   ("-" = bawaan)
+        // Versi 1 memakai nilai 3 untuk Auto; versi 2 memakai nilai 3 untuk Portrait terbalik.
         TBuf8<256> b; f.Read(b); f.Close();
-        TLex8 lex(b); TInt o, w, fs, port;
-        lex.SkipSpace(); if (lex.Val(o) == KErrNone) { c.iOrient = (TOrientMode)o;
-        lex.SkipSpace(); if (lex.Val(w) == KErrNone) { c.iWallpaper = w;
-        lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); c.iLang.Copy(t); }
-        lex.SkipSpace(); if (lex.Val(fs) == KErrNone) { c.iFrameSkip = fs;
-        lex.SkipSpace(); if (lex.Val(port) == KErrNone) { c.iNetPort = port;
+        TLex8 lex(b); TInt o = EOrientLandscape, w, fs, port, version = 1;
+        lex.SkipSpace(); if (lex.Val(o) == KErrNone && o >= 0 && o <= 3) c.iOrient = (TOrientMode)o;
+        lex.SkipSpace(); if (lex.Val(w) == KErrNone) c.iWallpaper = w;
+        lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); if (t.Length()) c.iLang.Copy(t); }
+        lex.SkipSpace(); if (lex.Val(fs) == KErrNone) c.iFrameSkip = fs;
+        lex.SkipSpace(); if (lex.Val(port) == KErrNone) c.iNetPort = port;
         lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); if (t.Length() == 1) c.iDrive = t[0]; }
         lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); if (t != _L8("-") && t.Length()) c.iBiosDir.Copy(t); }
         lex.SkipSpace(); { TPtrC8 t = lex.NextToken(); if (t != _L8("-") && t.Length()) c.iGameDir.Copy(t); }
         lex.SkipSpace(); { TInt vm; if (lex.Val(vm) == KErrNone && vm >= 0 && vm < EViewModeCount) c.iViewMode = vm; }
-        lex.SkipSpace(); { TInt cm; if (lex.Val(cm) == KErrNone && (cm >= 0 && cm < ECpuModeCount)) c.iCpuMode = cm; }
-        }}}}
+        lex.SkipSpace(); { TInt cm; if (lex.Val(cm) == KErrNone && cm >= 0 && cm < ECpuModeCount) c.iCpuMode = cm; }
+        lex.SkipSpace(); if (lex.Val(version) != KErrNone) version = 1;
+        if (version < 2 && o == 3) c.iOrient = EOrientLandscape; // migrasi Auto lama ke perilaku tetap landscape
         }
     else
         {   // pertama kali: pakai E: bila ada, kalau tidak C:
@@ -91,6 +92,6 @@ void ConfigSave(RFs& aFs, const TPsxConfig& c)
     else bios.Copy(_L("-"));
     if (c.iGameDir.Length()) game.Copy(c.iGameDir);
     else game.Copy(_L("-"));
-    b.Format(_L8("%d %d %S %d %d %S %S %S %d %d"), (TInt)c.iOrient, c.iWallpaper, &lang, c.iFrameSkip, c.iNetPort, &drv, &bios, &game, c.iViewMode, c.iCpuMode);
+    b.Format(_L8("%d %d %S %d %d %S %S %S %d %d 2"), (TInt)c.iOrient, c.iWallpaper, &lang, c.iFrameSkip, c.iNetPort, &drv, &bios, &game, c.iViewMode, c.iCpuMode);
     f.Write(b); f.Close();
     }
