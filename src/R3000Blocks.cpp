@@ -76,13 +76,13 @@ void CR3000::FlushBlocks()
     {
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
-    iArenaUsed = 0; iSmc = true; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
+    iArenaUsed = 0; iSmc = true; ++iLinkEpoch; for (int k = 0; k < 4; k++) iHotBlocks[k] = 0; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
     }
 
 void CR3000::InvalidatePage(r_u32 pg)
     {
     for (TBlock* b = iPageHead[pg]; b; b = b->nextInPage) { r_u32 i = HashPc(b->pc); if (iTable[i] == b) iTable[i] = 0; }
-    iPageHead[pg] = 0; iDbgInval++; IdleReset();
+    iPageHead[pg] = 0; ++iLinkEpoch; for (int k = 0; k < 4; k++) iHotBlocks[k] = 0; iDbgInval++; IdleReset();
     if (pg == iCurPage) iSmc = true;                     // blok yang sedang berjalan ikut tertulis: hentikan di batas instruksi
     }
 
@@ -130,7 +130,7 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
             idle = known && tgt == pc;
             }
         }
-    b->idleOk = idle ? 1 : 0; b->native = 0; b->hot = 0; b->natState = 0;
+    b->idleOk = idle ? 1 : 0; b->native = 0; b->linkPc = 0; b->linkEpoch = 0; b->linkTarget = 0; b->hot = 0; b->natState = 0;
     b->pc = pc; b->len = (r_u16)n; b->hasBranch = hasBr ? 1 : 0; b->page = ram ? (r_u16)((p0 & KRamMask) >> 12) : 0xFFFF; b->nextInPage = 0;
     iArenaUsed += ((r_u32)sizeof(TBlock) + (r_u32)n * (r_u32)sizeof(TOp) + 7u) & ~7u;
     if (ram)
@@ -145,48 +145,77 @@ CR3000::TBlock* CR3000::Compile(r_u32 pc)
 
 CR3000::TBlock* CR3000::Lookup(r_u32 pc)
     {
-    const r_u32 index = HashPc(pc);                    // hitung hash sekali untuk lookup dan pengisian slot
+    // Cari dahulu di empat target terakhir. Ini menghindari hash-table lookup pada pola branch
+    // yang bolak-balik di antara beberapa blok panas (umum pada loop game PS1).
+    for (int k = 0; k < 4; k++)
+        if (iHotBlocks[k] && iHotBlocks[k]->pc == pc)
+            {
+            TBlock* hit = iHotBlocks[k];
+            for (int j = k; j > 0; j--) iHotBlocks[j] = iHotBlocks[j - 1];
+            iHotBlocks[0] = hit;
+            return hit;
+            }
+    const r_u32 index = HashPc(pc);
     TBlock*& slot = iTable[index];
-    if (slot && slot->pc == pc) return slot;
-    TBlock* b = Compile(pc);
-    if (b) slot = b;                                    // Compile bisa mengosongkan tabel bila arena penuh
+    TBlock* b = (slot && slot->pc == pc) ? slot : Compile(pc);
+    if (b)
+        {
+        if (slot != b) slot = b;                         // Compile bisa mengosongkan tabel bila arena penuh
+        for (int j = 3; j > 0; j--) iHotBlocks[j] = iHotBlocks[j - 1];
+        iHotBlocks[0] = b;
+        }
     return b;
     }
 
 r_u32 CR3000::RunBlocks(r_u32 count)
     {
     r_u32 done = 0;
-    // Jangan paksa satu instruksi interpreter di setiap irisan RunTimed.
-    // RaiseIrq/penulisan register interrupt sudah mengaktifkan iIrqCheck saat diperlukan.
+    TBlock* previous = 0;
+    r_u32 previousEpoch = 0;
+    // Link langsung ke successor terakhir menghindari empat pemeriksaan MRU dan hash
+    // untuk pola branch berulang. Epoch global membuat pointer otomatis gugur saat
+    // flush/SMC; pointer lama tidak pernah disentuh setelah epoch berubah.
     while (done < count)
         {
-        if (iIrqCheck || s.inDelay || (s.pc & 3)) { StepInterp(); done++; continue; }  // jalur lambat, semantik persis interpreter
-        TBlock* b = Lookup(s.pc);
-        if (!b || b->len == 0) { StepInterp(); done++; iDbgStepFallback++; continue; }
-        if (iBlockExact && done + b->len > count) { StepInterp(); done++; continue; }
+        if (iIrqCheck || s.inDelay || (s.pc & 3))
+            { previous = 0; StepInterp(); done++; continue; }
+        TBlock* b = 0;
+        if (previous && previousEpoch == iLinkEpoch &&
+            previous->linkEpoch == iLinkEpoch && previous->linkPc == s.pc && previous->linkTarget)
+            { b = previous->linkTarget; iDbgLinkHits++; }
+        else b = Lookup(s.pc);
+        if (!b || b->len == 0)
+            { previous = 0; StepInterp(); done++; iDbgStepFallback++; continue; }
+        if (iBlockExact && done + b->len > count)
+            { previous = 0; StepInterp(); done++; continue; }
+        if (previous && previousEpoch == iLinkEpoch)
+            { previous->linkPc = s.pc; previous->linkTarget = b; previous->linkEpoch = iLinkEpoch; }
+        const r_u32 blockEpoch = iLinkEpoch;
         r_u32 e;
         if (iDyn && b->natState != 2)
             {
-            if (b->natState == 0 && ++b->hot >= 2)                                   // kompilasi native pada eksekusi ke-2
+            if (b->natState == 0 && ++b->hot >= 2)
                 {
                 const TOp* ops = (const TOp*)((const r_u8*)b + sizeof(TBlock));
                 b->native = iDyn->Compile(b, ops, b->len);
                 if (b->native) b->natState = 1;
-                else if (iDyn->iFull) { FlushBlocks(); continue; }                   // buffer kode penuh: buang semua, mulai lagi
-                else b->natState = 2;                                                // berisi instruksi COP/LWL dsb.: tetap lewat ExecBlock
+                else if (iDyn->iFull) { FlushBlocks(); continue; }
+                else b->natState = 2;
                 }
             }
         if (b->natState == 1 && s.ldReg == 0)
             { iCurPage = b->page; iSmc = false; e = RunNative(b->native); iCurPage = 0xFFFF; iDbgNativeBlocks++; iDbgNativeInstr += e; }
         else e = ExecBlock(b);
-        { done += e; iDbgBlocks++; iDbgBlockInstr += e;
-          if (b->idleOk && iIdleSkip && !iBlockExact)
-              {
-              if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
-                  { if (IdleCheck(b) && done < count) { iDbgIdleSkips++; iDbgIdleInstr += count - done; done = count; } }   // lewati sisa irisan: keadaan identik
-              else if (iIdleBlk == b) IdleReset();
-              }
-        }
+        done += e;
+        iDbgBlocks++; iDbgBlockInstr += e;
+        if (b->idleOk && iIdleSkip && !iBlockExact)
+            {
+            if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
+                { if (IdleCheck(b) && done < count) { iDbgIdleSkips++; iDbgIdleInstr += count - done; done = count; } }
+            else if (iIdleBlk == b) IdleReset();
+            }
+        if (iLinkEpoch == blockEpoch) { previous = b; previousEpoch = blockEpoch; }
+        else { previous = 0; previousEpoch = 0; }
         }
     iInstrTotal += done;
     return done;

@@ -55,7 +55,7 @@ public:
 
     TR3000State s;
     r_u64 iInstrTotal;
-    r_u32 iDbgBlocks, iDbgBlockInstr, iDbgFault, iDbgInval, iDbgStepFallback, iDbgFlush;   // statistik cache blok (diagnosis)
+    r_u32 iDbgBlocks, iDbgBlockInstr, iDbgFault, iDbgInval, iDbgStepFallback, iDbgFlush, iDbgLinkHits;   // statistik cache blok (diagnosis)
 
 protected:
     // Register I/O (GPU, SPU, DMA, timer, CD-ROM...). Ganti di kelas turunan saat perangkat keras sungguhan ditambahkan.
@@ -66,7 +66,7 @@ protected:
 public:   // tipe blok dibuka agar Decode() di R3000Blocks.cpp bisa memakainya
     static const r_u32 KRamMask = 0x1FFFFF;
     struct TOp { r_u8 id, rs, rt, rd; r_u32 imm; };                     // satu instruksi terdekode
-    struct TBlock { r_u32 pc; r_u16 len; r_u16 page; TBlock* nextInPage; const r_u32* native; r_u8 hasBranch; r_u8 idleOk; r_u8 hot; r_u8 natState; };   // native: kode ARM dari dynarec; natState 0 = belum dicoba, 1 = ada, 2 = tidak didukung   // diikuti len buah TOp. idleOk: blok murni (tanpa store/COP) yang lompat ke dirinya sendiri (kandidat loop tunggu)
+    struct TBlock { r_u32 pc; r_u16 len; r_u16 page; TBlock* nextInPage; const r_u32* native; r_u32 linkPc, linkEpoch; TBlock* linkTarget; r_u8 hasBranch; r_u8 idleOk; r_u8 hot; r_u8 natState; };   // native: kode ARM dari dynarec; natState 0 = belum dicoba, 1 = ada, 2 = tidak didukung   // diikuti len buah TOp. idleOk: blok murni (tanpa store/COP) yang lompat ke dirinya sendiri (kandidat loop tunggu)
     enum { KMaxOps = 64, KTable = 32768, KPages = 512, KArenaBytes = 1024 * 1024 };
 protected:
     r_u32 RunInterp(r_u32 aCount);
@@ -102,6 +102,8 @@ protected:
     r_u32 iPageLo[KPages], iPageHi[KPages];      // rentang byte kode yang sudah dikompilasi per halaman (tulis data di luar rentang tidak membatalkan blok)
     inline bool CodeHit(r_u32 aOff, r_u32 aLen) const { r_u32 pg = aOff >> 12; return iPageHead[pg] && aOff + aLen > iPageLo[pg] && aOff < iPageHi[pg]; }
     r_u8* iArena; r_u32 iArenaUsed;
+    // Cache MRU kecil untuk target blok yang sering berulang; epoch membatalkan semua entri saat SMC/flush.
+    TBlock* iHotBlocks[4]; r_u32 iLinkEpoch;
     // Deteksi loop tunggu (busy-wait, mis. menunggu VBLANK): loop pendek tanpa store yang satu iterasinya tidak mengubah register apa pun.
     // Perangkat hanya maju di antara irisan RunTimed, jadi sisa irisan itu akan menghasilkan keadaan yang persis sama -> dilewati (waktu tetap maju).
     TBlock* iIdleBlk; r_u32 iSpinCnt; r_u32 iSpinState; r_u32 iSpinSnap[36];   // state: 0 menghitung, 1 snapshot diambil, 2 terbukti idle

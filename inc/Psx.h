@@ -76,7 +76,7 @@ class MPsxVideoSink
     {
 public:
     // aRgb565: bingkai RGB565 RAPAT (stride = aDispW, tinggi aDispH); aTexW x aTexH = ukuran tekstur GL yang dialokasikan (sub-gambar diunggah ke pojok kiri-atas)
-    virtual void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH) = 0;
+    virtual void PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aX, TInt aY, TInt aWidth, TInt aHeight) = 0;
     };
 
 class CSymFileReader;
@@ -130,7 +130,7 @@ private:
     // statistik diagnosis (dirata-ratakan lalu ditulis ke log tiap 150 langkah)
     TInt     iStatInstr, iStatPresents, iStatPresentUs;
     TInt64   iStatRunUs;
-    TUint    iStatPix0, iStatTri0, iStatRect0, iStatXfer0, iStatBlk0, iStatBlkInstr0, iStatFb0, iStatIdle0, iStatSec0, iStatReads0;
+    TUint    iStatPix0, iStatTri0, iStatRect0, iStatXfer0, iStatBlk0, iStatBlkInstr0, iStatFb0, iStatIdle0, iStatSec0, iStatReads0, iStatLink0;
     TInt64   iStatReadUs0;
     TInt     iCardTimer;      // tunda penyimpanan beberapa langkah setelah tulis terakhir
     TUint16  iPad[2];

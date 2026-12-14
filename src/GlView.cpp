@@ -3,8 +3,12 @@
 #include "AppUi.h"
 #include "GlView.h"
 
-static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
-    "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
+// Profil renderer: waktu GL dan volume transfer, dibaca/reset oleh Core setiap 150 langkah.
+extern r_u32 (*gProfClock)();
+unsigned gViewUploadUs = 0, gViewSwapUs = 0, gViewUploadBytes = 0, gViewUploadRows = 0, gViewUploadCalls = 0;
+
+static const char* KMenuKeys[] = { "play","load_game","save_state","load_state","screenshot","cheats","cpu_mode",
+    "orientation","keymap","cover","wallpaper","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
 static TPtrC8 CpuKey(TInt aMode) { return aMode == ECpuInterp ? _L8("cpu_interp") : (aMode == ECpuDynarec ? _L8("cpu_dynarec") : _L8("cpu_blocks")); }
 static const TInt KFrameUs = 1000;          // timer Symbian berdetak ~15,6 ms: periode kecil = langkah beruntun; kecepatan dibatasi kredit waktu di Core
@@ -331,7 +335,9 @@ void CGlView::DrawScene()
         default:          DrawMenu();    break;
         }
     DrawToast();
+    const r_u32 swap0 = gProfClock ? gProfClock() : 0;
     eglSwapBuffers(iDisp, iSurf);
+    if (gProfClock) gViewSwapUs += (r_u32)(gProfClock() - swap0);
     }
 
 void CGlView::DrawMenu()
@@ -340,19 +346,31 @@ void CGlView::DrawMenu()
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
-    iText->Draw(_L("N-PSX"), W/10 + 8, 10, ETrue, 1, 1, 1);
-    const TInt rowH = 22, top = 34, vis = Max(1, (H - top - 12) / rowH);
+    // Judul dipisahkan jelas dari daftar; jarak ini tidak mengubah tinggi baris menu.
+    iText->Draw(_L("N-PSX"), W/10 + 8, 5, ETrue, 1, 1, 1);
+    const TInt rowH = 22, top = 38, vis = Max(1, (H - top - 10) / rowH);
     TInt first = Max(0, Min(iSel - vis/2, KMenuCount - vis));
     for (TInt i = first; i < Min(KMenuCount, first + vis); i++)
         {
-        TInt y = top + (i - first) * rowH;
-        if (i == iSel) SolidRect(W/10 + 4, y - 2, W - W/5 - 8, rowH - 2, 0.15f, 0.45f, 0.85f, 0.7f);
+        const TInt y = top + (i - first) * rowH;
+        if (i == iSel)
+            {
+            // Bidang fokus mengikuti tinggi TitleFont agar seluruh huruf terpilih,
+            // termasuk bagian bawah/descender, tetap berada di dalam highlight.
+            const TInt titleH = CEikonEnv::Static()->TitleFont()->HeightInPixels();
+            const TInt focusH = Max(rowH, titleH + 6);
+            // Pangkas ruang kosong di atas; pertahankan posisi tepi bawah highlight.
+            const TInt focusY = y;
+            const TInt focusBottom = y + rowH + (focusH - rowH) / 2;
+            SolidRect(W/10 + 3, focusY, W - W/5 - 6, focusBottom - focusY, 0.15f, 0.45f, 0.85f, 0.58f);
+            }
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
         if (key == _L8("cpu_mode"))                                         // tampilkan mode yang aktif
             { label.Append(_L(": ")); label.Append(iUi.I18n().T(CpuKey(iUi.Cfg().iCpuMode))); }
         if (key == _L8("language")) { label.Append(_L(": ")); label.Append(iUi.Cfg().iLang == _L("id") ? _L("Indonesia") : _L("English")); }
-        iText->Draw(label, W/10 + 10, y + 1, i == iSel, 1, 1, 1);
+        // Baris fokus tetap memakai TitleFont (lebih besar); baris lain memakai LegendFont.
+        iText->Draw(label, W/10 + 11, y + (i == iSel ? 0 : 2), i == iSel, 1, 1, 1);
         }
     }
 
@@ -366,7 +384,7 @@ TInt CGlView::LibCols()
 void CGlView::DrawLibrary()
     {
     const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
-    const TInt hdr = 20, ftr = 44;
+    const TInt hdr = 20, ftr = 56;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.35f, 0.35f, 0.35f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);   // wallpaper redup
     glColor4f(1, 1, 1, 1);
@@ -375,7 +393,13 @@ void CGlView::DrawLibrary()
     TBuf<8> lbl; ModeLabel(iLib->iMode, lbl);
     iText->Draw(lbl, W - 46, 3, EFalse, 0.6f, 0.8f, 1.0f);
     const TInt count = iLib->Count();
-    if (!count) { iText->Draw(iUi.I18n().T(_L8("no_games")), 8, hdr + 20, EFalse, 1, 1, 1); return; }
+    if (!count) {
+        iText->Draw(iUi.I18n().T(_L8("no_games")), 8, hdr + 20, EFalse, 1, 1, 1);
+        SolidRect(0, H - 20, W, 20, 0, 0, 0, 0.8f);
+        iText->Draw(iUi.I18n().T(_L8("soft_view_mode")), 4, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+        iText->Draw(iUi.I18n().T(_L8("soft_menu")), W - 38, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+        return;
+        }
 
     TInt cols, rows, first, last;
     const TInt areaH = H - hdr - ftr;
@@ -409,10 +433,18 @@ void CGlView::DrawLibrary()
         }
     // footer: info game terpilih
     SolidRect(0, H - ftr, W, ftr, 0, 0, 0, 0.8f);
-    { TBuf<64> l1, l2, l3; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
-      iText->Draw(l1, 4, H - ftr + 2,  ETrue,  1, 1, 1);
-      iText->Draw(l2, 4, H - ftr + 16, EFalse, 0.85f, 0.85f, 0.85f);
-      iText->Draw(l3, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f); }
+    { TBuf<64> l1, l2, l3, date, state; iLib->FormatInfo(iLib->At(iLib->iSel), iUi.I18n().T(_L8("states")), l1, l2, l3);
+      const TInt sep = l3.Find(_L("  -  "));
+      if (sep >= 0) { date.Copy(l3.Left(sep)); state.Copy(l3.Mid(sep + 5)); }
+      else date.Copy(l3);
+      iText->Draw(l1, 4, H - ftr + 2, ETrue, 1, 1, 1);
+      // Baris detail: tanggal di kiri, format/ukuran di kanan tanggal,
+      // lalu jumlah state digeser lebih ke kanan pada baris yang sama.
+      iText->Draw(date, 4, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(l2, 112, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(state, 270, H - ftr + 29, EFalse, 0.85f, 0.85f, 0.85f);
+      iText->Draw(iUi.I18n().T(_L8("soft_view_mode")), 4, H - 15, EFalse, 0.9f, 0.9f, 1.0f);
+      iText->Draw(iUi.I18n().T(_L8("soft_menu")), W - 38, H - 15, EFalse, 0.9f, 0.9f, 1.0f); }
     // lepas cover di luar layar, muat satu cover per frame (hindari tersendat)
     for (TInt i = 0; i < count; i++) if (i < first || i > last) FreeCover(iLib->At(i));
     for (TInt i = first; i <= last; i++)
@@ -458,23 +490,31 @@ void CGlView::DrawGame()
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
 
-void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
+void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aX, TInt aY, TInt aWidth, TInt aHeight)
     {
-    // glTexImage2D mengalokasikan ulang + memutar (twiddle) seluruh tekstur setiap kali: puluhan ms di N95 (MBX).
-    // Alokasi sekali (atau saat ukuran berubah), selanjutnya glTexSubImage2D hanya untuk area tampil w x h (data rapat).
+    // Alokasi tekstur sekali; pembaruan berikutnya hanya mengunggah rectangle yang berubah.
     glBindTexture(GL_TEXTURE_2D, iTexGame);
     if (aTexW != iGameTexW || aTexH != iGameTexH)
         {
-        const TInt bytes = aTexW * aTexH * 2;
-        TUint16* blank = (TUint16*)User::Alloc(bytes);
-        if (!blank) return;                                               // memori kurang: lewati bingkai ini
-        Mem::FillZ(blank, bytes);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, blank);
-        User::Free(blank);
+        // Alokasikan storage tekstur langsung di driver. Frame pertama setelah perubahan
+        // mode display ditandai full-dirty oleh CGpu::UpdateDisplayRect(), sehingga
+        // glTexSubImage2D berikutnya mengisi seluruh area tanpa buffer kosong 256KB-1MB.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, NULL);
         iGameTexW = aTexW; iGameTexH = aTexH;
         }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);                                // lebar tampil selalu genap -> baris kelipatan 4 byte
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aDispW, aDispH, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    if (aX < 0) { aWidth += aX; aX = 0; }
+    if (aY < 0) { aHeight += aY; aY = 0; }
+    if (aX + aWidth > aDispW) aWidth = aDispW - aX;
+    if (aY + aHeight > aDispH) aHeight = aDispH - aY;
+    if (aWidth <= 0 || aHeight <= 0) return;
+    // RGB565 memakai 2 byte/piksel; alignment 2 menjaga stride rapat meski lebar ganjil.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    const r_u32 upload0 = gProfClock ? gProfClock() : 0;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, aX, aY, aWidth, aHeight, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    if (gProfClock) gViewUploadUs += (r_u32)(gProfClock() - upload0);
+    gViewUploadRows += (r_u32)aHeight;
+    gViewUploadBytes += (r_u32)(aWidth * aHeight * 2);
+    gViewUploadCalls++;
     iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
     }
 
@@ -537,7 +577,8 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         const TBool list = (iLib->iMode == EViewList);
         const TInt cols = list ? 1 : LibCols();
-        if (aKey.iScanCode == EStdKeyDevice1) { iScreen = EScrMenu; return EKeyWasConsumed; }      // soft kanan = menu
+        if (aKey.iScanCode == EStdKeyDevice0) { CycleViewMode(); return EKeyWasConsumed; } // soft kiri = ganti mode sekali tekan
+        if (aKey.iScanCode == EStdKeyDevice1) { iScreen = EScrMenu; return EKeyWasConsumed; } // soft kanan = menu N-PSX
         switch (aKey.iCode)
             {
             case EKeyUpArrow:    iLib->Move(-cols); break;
@@ -563,7 +604,6 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
             TPtrC8 k((const TUint8*)KMenuKeys[iSel]);
             if      (k == _L8("play"))        { if (iCore->GameName().Length()) { ReleaseKeys(); iScreen = EScrGame; } else iScreen = EScrLibrary; }
             else if (k == _L8("load_game"))   iScreen = EScrLibrary;
-            else if (k == _L8("view_mode"))   CycleViewMode();
             else if (k == _L8("keymap"))      { iMapSel = 0; iMapWait = EFalse; iScreen = EScrKeyMap; }
             else if (k == _L8("screenshot"))  DoScreenshot();
             else if (k == _L8("cpu_mode"))                                  // Interpreter -> Cache blok -> Dynarec ARM (eksperimental) -> ...
