@@ -464,30 +464,32 @@ void CGlView::DrawGame()
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
 
-void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aFirstRow, TInt aRowCount)
+void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aX, TInt aY, TInt aWidth, TInt aHeight)
     {
-    // glTexImage2D mengalokasikan ulang + memutar (twiddle) seluruh tekstur setiap kali: puluhan ms di N95 (MBX).
-    // Alokasi sekali (atau saat ukuran berubah), selanjutnya glTexSubImage2D hanya untuk area tampil w x h (data rapat).
+    // Alokasi tekstur sekali; pembaruan berikutnya hanya mengunggah rectangle yang berubah.
     glBindTexture(GL_TEXTURE_2D, iTexGame);
     if (aTexW != iGameTexW || aTexH != iGameTexH)
         {
         const TInt bytes = aTexW * aTexH * 2;
         TUint16* blank = (TUint16*)User::Alloc(bytes);
-        if (!blank) return;                                               // memori kurang: lewati bingkai ini
+        if (!blank) return;
         Mem::FillZ(blank, bytes);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, aTexW, aTexH, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, blank);
         User::Free(blank);
         iGameTexW = aTexW; iGameTexH = aTexH;
         }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    if (aFirstRow < 0) aFirstRow = 0;
-    if (aFirstRow + aRowCount > aDispH) aRowCount = aDispH - aFirstRow;
-    if (aRowCount <= 0) return;
+    if (aX < 0) { aWidth += aX; aX = 0; }
+    if (aY < 0) { aHeight += aY; aY = 0; }
+    if (aX + aWidth > aDispW) aWidth = aDispW - aX;
+    if (aY + aHeight > aDispH) aHeight = aDispH - aY;
+    if (aWidth <= 0 || aHeight <= 0) return;
+    // RGB565 memakai 2 byte/piksel; alignment 2 menjaga stride rapat meski lebar ganjil.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     const r_u32 upload0 = gProfClock ? gProfClock() : 0;
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, aFirstRow, aDispW, aRowCount, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, aX, aY, aWidth, aHeight, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
     if (gProfClock) gViewUploadUs += (r_u32)(gProfClock() - upload0);
-    gViewUploadRows += (r_u32)aRowCount;
-    gViewUploadBytes += (r_u32)(aDispW * aRowCount * 2);
+    gViewUploadRows += (r_u32)aHeight;
+    gViewUploadBytes += (r_u32)(aWidth * aHeight * 2);
     gViewUploadCalls++;
     iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
     }
