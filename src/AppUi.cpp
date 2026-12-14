@@ -50,6 +50,17 @@ void CPsxAppUi::CycleDrive()
     TLog::Write(_L8("Drive penyimpanan diganti"));
     }
 
+void CPsxAppUi::CycleLanguage()
+    {
+    // Hanya dua paket bahasa yang saat ini disertakan.
+    iCfg.iLang = (iCfg.iLang.Compare(_L("id")) == 0) ? _L("en") : _L("id");
+    CI18n* next = CI18n::NewL(iFs, iCfg.iLang);
+    delete iI18n;
+    iI18n = next;
+    ConfigSave(iFs, iCfg);
+    TLog::Write(iCfg.iLang.Compare(_L("id")) == 0 ? _L8("Language: Indonesian") : _L8("Language: English"));
+    }
+
 void CPsxAppUi::OrientationChanged(TOrientMode aEff) { ApplyOrientation(aEff); }
 
 void CPsxAppUi::HandleCommandL(TInt aCmd)
