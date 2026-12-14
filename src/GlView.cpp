@@ -374,7 +374,7 @@ void CGlView::DrawScene()
 
 void CGlView::DrawMenu()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
@@ -409,14 +409,14 @@ void CGlView::DrawMenu()
 
 TInt CGlView::LibCols()
     {
-    const TSize sz = Size(); TInt c, r;
+    const TSize sz = LogicalSize(); TInt c, r;
     iLib->GridDims(iLib->iMode, sz.iWidth > sz.iHeight, c, r);
     return c;
     }
 
 void CGlView::DrawLibrary()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
     const TInt hdr = 20, ftr = 56;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.35f, 0.35f, 0.35f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);   // wallpaper redup
@@ -487,7 +487,7 @@ void CGlView::DrawLibrary()
 // Layar pemetaan: 14 tombol PS1 + "kembalikan bawaan" + "rotasi D-pad"
 void CGlView::DrawKeyMap()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.45f, 0.45f, 0.45f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     glColor4f(1, 1, 1, 1);
