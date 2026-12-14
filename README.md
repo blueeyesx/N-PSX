@@ -208,3 +208,10 @@ Uji boot di PC (opsional): cd tests && make boot BIOS=/path/scph1001.bin   (menu
 - Read-ahead 32 KB untuk pembacaan disc beruntun.
 - Log kini memuat rincian: SPEED / CPU / GPU+CD / TAMPIL tiap 150 langkah.
 - Uji: `tests/test_speed.cpp`.
+
+## Dynarec ARM (eksperimental)
+- Menu "Mode CPU" kini bergilir: Interpreter -> Cache blok -> Dynarec ARM. Bawaan tetap Cache blok; Dynarec hanya aktif bila dipilih.
+- `R3000Dynarec.cpp` menerjemahkan blok yang sudah didekode (tanpa COP2/GTE, LWL/LWR/SWL/SWR, MFC0) menjadi kode ARM, dikompilasi pada eksekusi ke-2 sebuah blok. Blok lain tetap lewat `ExecBlock`.
+- Kode ditulis ke `RChunk::CreateLocalCode` (1 MB); bila gagal dibuat, otomatis kembali ke Cache blok (lihat log "DYNAREC: chunk kode err=...").
+- Uji: `tests/test_dynarec.cpp` menjalankan kode ARM hasil dynarec di emulator ARM mini dan membandingkan seluruh keadaan CPU+RAM dengan Cache blok (ribuan program acak).
+- Log: baris CPU memuat `native=N%` (persentase instruksi yang berjalan lewat kode native).
