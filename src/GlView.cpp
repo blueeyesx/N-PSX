@@ -355,8 +355,12 @@ void CGlView::DrawMenu()
         const TInt y = top + (i - first) * rowH;
         if (i == iSel)
             {
-            // Fokus sederhana: hanya bidang biru transparan, tanpa bingkai atau garis aksen.
-            SolidRect(W/10 + 3, y - 1, W - W/5 - 6, rowH, 0.15f, 0.45f, 0.85f, 0.58f);
+            // Bidang fokus mengikuti tinggi TitleFont agar seluruh huruf terpilih,
+            // termasuk bagian bawah/descender, tetap berada di dalam highlight.
+            const TInt titleH = CEikonEnv::Static()->TitleFont()->HeightInPixels();
+            const TInt focusH = Max(rowH, titleH + 6);
+            const TInt focusY = y - (focusH - rowH) / 2;
+            SolidRect(W/10 + 3, focusY, W - W/5 - 6, focusH, 0.15f, 0.45f, 0.85f, 0.58f);
             }
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
