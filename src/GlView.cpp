@@ -359,8 +359,10 @@ void CGlView::DrawMenu()
             // termasuk bagian bawah/descender, tetap berada di dalam highlight.
             const TInt titleH = CEikonEnv::Static()->TitleFont()->HeightInPixels();
             const TInt focusH = Max(rowH, titleH + 6);
-            const TInt focusY = y - (focusH - rowH) / 2;
-            SolidRect(W/10 + 3, focusY, W - W/5 - 6, focusH, 0.15f, 0.45f, 0.85f, 0.58f);
+            // Pangkas ruang kosong di atas; pertahankan posisi tepi bawah highlight.
+            const TInt focusY = y;
+            const TInt focusBottom = y + rowH + (focusH - rowH) / 2;
+            SolidRect(W/10 + 3, focusY, W - W/5 - 6, focusBottom - focusY, 0.15f, 0.45f, 0.85f, 0.58f);
             }
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
