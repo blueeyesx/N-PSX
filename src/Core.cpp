@@ -293,8 +293,14 @@ void CPsxCore::RunFrame()
             m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%d flush=%d"), blk, blk ? blkInstr / blk : 0, fb, (TInt)c->iDbgInval, (TInt)c->iDbgFlush);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
+            const TUint sectorsNow = (TUint)c->Cd().iDbgSectors;
+            // Load State / ganti disc dapat mengembalikan penghitung ke nilai lebih kecil dari baseline.
+            // Perlakukan penurunan sebagai awal periode baru, bukan selisih unsigned yang wrap ke 4 milyar.
+            const TUint sectorDelta = sectorsNow >= iStatSec0 ? sectorsNow - iStatSec0 : sectorsNow;
+            const TUint readDelta = reads >= iStatReads0 ? reads - iStatReads0 : reads;
+            const TInt64 readDeltaUs = readUs >= iStatReadUs0 ? readUs - iStatReadUs0 : readUs;
             m.Format(_L8("GPU: segitiga=%u rect=%u piksel~%uk xfer=%u | CD: sektor=%u baca-file=%u (%d ms)"), gDbgTri - iStatTri0, gDbgRect - iStatRect0, (gDbgPix - iStatPix0) / 1000, gDbgXfer - iStatXfer0,
-                     (TUint)c->Cd().iDbgSectors - iStatSec0, reads - iStatReads0, (TInt)((readUs - iStatReadUs0) / 1000));
+                     sectorDelta, readDelta, (TInt)(readDeltaUs / 1000));
             TLog::Write(m);
             m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
             TLog::Write(m);
