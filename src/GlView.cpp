@@ -342,21 +342,23 @@ void CGlView::DrawScene()
         lastDraw = now;
         }
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
+    const TSize physical = Size();
     const TSize sz = LogicalSize();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
-    glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);
+    glOrthof(0, (GLfloat)physical.iWidth, (GLfloat)physical.iHeight, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     if (iGlPortraitFallback)
         {
-        const GLfloat angle = (iEff == EOrientPortraitFlip) ? -90.0f : 90.0f;
-        glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0);
-        glRotatef(angle, 0, 0, 1);
-        glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0);
+        // Transformasi tepat: (x,y) portrait menjadi (y, 240-x) pada framebuffer 320x240.
+        if (iEff == EOrientPortraitFlip)
+            { glTranslatef((GLfloat)physical.iWidth, 0, 0); glRotatef(90, 0, 0, 1); }
+        else
+            { glTranslatef(0, (GLfloat)physical.iHeight, 0); glRotatef(-90, 0, 0, 1); }
         }
     else if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)
-        { glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0); }
+        { glTranslatef(physical.iWidth/2.0f, physical.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-physical.iWidth/2.0f, -physical.iHeight/2.0f, 0); }
     switch (iScreen)
         {
         case EScrGame:    DrawGame();    break;
