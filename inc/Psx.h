@@ -130,7 +130,7 @@ private:
     // statistik diagnosis (dirata-ratakan lalu ditulis ke log tiap 150 langkah)
     TInt     iStatInstr, iStatPresents, iStatPresentUs;
     TInt64   iStatRunUs;
-    TUint    iStatPix0, iStatTri0, iStatRect0, iStatXfer0, iStatBlk0, iStatBlkInstr0, iStatFb0, iStatIdle0, iStatSec0, iStatReads0;
+    TUint    iStatPix0, iStatTri0, iStatRect0, iStatXfer0, iStatBlk0, iStatBlkInstr0, iStatFb0, iStatIdle0, iStatSec0, iStatReads0, iStatLink0;
     TInt64   iStatReadUs0;
     TInt     iCardTimer;      // tunda penyimpanan beberapa langkah setelah tulis terakhir
     TUint16  iPad[2];
