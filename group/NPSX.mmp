@@ -9,7 +9,7 @@ EPOCHEAPSIZE    0x100000 0x1000000
 CAPABILITY      LocalServices NetworkServices ReadUserData WriteUserData UserEnvironment
 
 SOURCEPATH      ..\src
-SOURCE          Main.cpp AppUi.cpp GlView.cpp Config.cpp Orientation.cpp Core.cpp SaveState.cpp Cheats.cpp Netplay.cpp I18n.cpp Logger.cpp Library.cpp GlText.cpp CoverLoader.cpp R3000.cpp R3000Blocks.cpp ArmEmitter.cpp Gpu.cpp PsxBus.cpp Cdrom.cpp Gte.cpp Spu.cpp Mdec.cpp Screenshot.cpp MemCard.cpp InputMap.cpp KeyDefaults.cpp PsxAudio.cpp
+SOURCE          Main.cpp AppUi.cpp GlView.cpp Config.cpp Orientation.cpp Core.cpp SaveState.cpp Cheats.cpp Netplay.cpp I18n.cpp Logger.cpp Library.cpp GlText.cpp CoverLoader.cpp R3000.cpp R3000Blocks.cpp R3000Dynarec.cpp Gpu.cpp PsxBus.cpp Cdrom.cpp Gte.cpp Spu.cpp Mdec.cpp Screenshot.cpp MemCard.cpp InputMap.cpp KeyDefaults.cpp PsxAudio.cpp
 SOURCEPATH      ..\data
 START RESOURCE  NPSX.rss
 HEADER
