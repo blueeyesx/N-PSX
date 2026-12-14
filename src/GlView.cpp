@@ -518,7 +518,7 @@ void CGlView::DrawKeyMap()
 
 void CGlView::DrawGame()
     {
-    const TSize sz = Size();
+    const TSize sz = LogicalSize();
     glBindTexture(GL_TEXTURE_2D, iTexGame); glColor4f(1,1,1,1);
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
