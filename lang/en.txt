@@ -6,6 +6,7 @@ cheats=Cheats
 cover=Change cover art
 wallpaper=Change wallpaper
 orientation=Orientation
+auto_sensor=Auto (Sensor)
 portrait=Portrait
 landscape=Landscape
 landscape_flip=Landscape upside down
