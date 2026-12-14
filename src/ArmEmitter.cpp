@@ -72,6 +72,64 @@ bool CArmEmitter::EmitCmpReg(unsigned aRn, unsigned aRm, unsigned aCond)
     }
 
 // Emit a branch with a zero displacement; patch after target word is known.
+bool CArmEmitter::EmitMipsImmediate(TArmWord aMips, unsigned aRdHost, unsigned aRsHost, unsigned aTempHost)
+    {
+    const unsigned op = aMips >> 26;
+    const unsigned imm16 = aMips & 0xFFFFu;
+    const bool readsRs = (op != 0x0F);
+    switch (op)
+        {
+        case 0x09: // ADDIU
+        case 0x0C: // ANDI
+        case 0x0D: // ORI
+        case 0x0E: // XORI
+        case 0x0F: // LUI
+        case 0x0A: // SLTI
+        case 0x0B: // SLTIU
+            break;
+        default:
+            return false;
+        }
+    if (aRdHost > 12 || aRsHost > 12 || aTempHost > 12)
+        { iGood = false; return false; }
+    if (readsRs && aTempHost == aRsHost)
+        { iGood = false; return false; }
+    // A write to guest $zero has no architectural effect. Validate opcode/registers first.
+    if (((aMips >> 16) & 31u) == 0) return true;
+
+    TArmWord value = imm16;
+    if (op == 0x09 || op == 0x0A || op == 0x0B)
+        value = (TArmWord)(int)(short)imm16; // sign-extended 16-bit immediate
+    else if (op == 0x0F)
+        value = imm16 << 16; // LUI
+
+    if (op == 0x0F)
+        return EmitMovImm(aRdHost, value);
+
+    if (!EmitMovImm(aTempHost, value)) return false;
+    switch (op)
+        {
+        case 0x09: // ADDIU: modulo-32-bit addition, no signed-overflow trap
+            return EmitData(4, aRdHost, aRsHost, aTempHost);
+        case 0x0C: // ANDI: zero-extended immediate
+            return EmitData(0, aRdHost, aRsHost, aTempHost);
+        case 0x0D: // ORI
+            return EmitData(12, aRdHost, aRsHost, aTempHost);
+        case 0x0E: // XORI
+            return EmitData(1, aRdHost, aRsHost, aTempHost);
+        case 0x0A: // SLTI: signed comparison
+            if (!EmitCmpReg(aRsHost, aTempHost)) return false;
+            if (!EmitMovImm(aRdHost, 0)) return false;
+            return EmitMovImm(aRdHost, 1, KCondLT);
+        case 0x0B: // SLTIU: unsigned comparison against sign-extended immediate bit pattern
+            if (!EmitCmpReg(aRsHost, aTempHost)) return false;
+            if (!EmitMovImm(aRdHost, 0)) return false;
+            return EmitMovImm(aRdHost, 1, KCondCC);
+        default:
+            return false;
+        }
+    }
+
 bool CArmEmitter::EmitBranch(unsigned aCond, TArmSize& aPatchWord)
     {
     if (aCond > KCondAL || !iGood || iUsed >= iCapacity) { iGood = false; return false; }
