@@ -3,6 +3,10 @@
 #include "AppUi.h"
 #include "GlView.h"
 
+// Profil renderer: waktu GL dan volume transfer, dibaca/reset oleh Core setiap 150 langkah.
+extern r_u32 (*gProfClock)();
+unsigned gViewUploadUs = 0, gViewSwapUs = 0, gViewUploadBytes = 0, gViewUploadRows = 0, gViewUploadCalls = 0;
+
 static const char* KMenuKeys[] = { "play","load_game","view_mode","save_state","load_state","cheats","cover",
     "wallpaper","orientation","keymap","screenshot","cpu_mode","multiplayer","storage","language","send_log","exit" };
 static const TInt KMenuCount = sizeof(KMenuKeys)/sizeof(KMenuKeys[0]);
@@ -331,7 +335,9 @@ void CGlView::DrawScene()
         default:          DrawMenu();    break;
         }
     DrawToast();
+    const r_u32 swap0 = gProfClock ? gProfClock() : 0;
     eglSwapBuffers(iDisp, iSurf);
+    if (gProfClock) gViewSwapUs += (r_u32)(gProfClock() - swap0);
     }
 
 void CGlView::DrawMenu()
@@ -477,7 +483,12 @@ void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt 
     if (aFirstRow < 0) aFirstRow = 0;
     if (aFirstRow + aRowCount > aDispH) aRowCount = aDispH - aFirstRow;
     if (aRowCount <= 0) return;
+    const r_u32 upload0 = gProfClock ? gProfClock() : 0;
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, aFirstRow, aDispW, aRowCount, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    if (gProfClock) gViewUploadUs += (r_u32)(gProfClock() - upload0);
+    gViewUploadRows += (r_u32)aRowCount;
+    gViewUploadBytes += (r_u32)(aDispW * aRowCount * 2);
+    gViewUploadCalls++;
     iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
     }
 
