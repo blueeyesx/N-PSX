@@ -458,7 +458,7 @@ void CGlView::DrawGame()
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
 
-void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH)
+void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt aDispW, TInt aDispH, TInt aFirstRow, TInt aRowCount)
     {
     // glTexImage2D mengalokasikan ulang + memutar (twiddle) seluruh tekstur setiap kali: puluhan ms di N95 (MBX).
     // Alokasi sekali (atau saat ukuran berubah), selanjutnya glTexSubImage2D hanya untuk area tampil w x h (data rapat).
@@ -473,8 +473,11 @@ void CGlView::PresentFrame(const TUint16* aRgb565, TInt aTexW, TInt aTexH, TInt 
         User::Free(blank);
         iGameTexW = aTexW; iGameTexH = aTexH;
         }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);                                // lebar tampil selalu genap -> baris kelipatan 4 byte
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aDispW, aDispH, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (aFirstRow < 0) aFirstRow = 0;
+    if (aFirstRow + aRowCount > aDispH) aRowCount = aDispH - aFirstRow;
+    if (aRowCount <= 0) return;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, aFirstRow, aDispW, aRowCount, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aRgb565);
     iTexW = aTexW; iTexH = aTexH; iDispW = aDispW; iDispH = aDispH; iPresented = ETrue;
     }
 
