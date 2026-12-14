@@ -66,7 +66,7 @@ void CPsxAppUi::OrientationChanged(TOrientMode aEff) { ApplyOrientation(aEff); }
 void CPsxAppUi::HandleCommandL(TInt aCmd)
     {
     if (aCmd == EEikCmdExit || aCmd == EAknSoftkeyExit || aCmd == ECmdExit) { Exit(); return; }
-    if (aCmd >= ECmdOrientBase && aCmd < ECmdOrientBase + 4)
+    if (aCmd >= ECmdOrientBase && aCmd < ECmdOrientBase + 5)
         {
         iCfg.iOrient = (TOrientMode)(aCmd - ECmdOrientBase);
         iOrient->SetMode(iCfg.iOrient);
