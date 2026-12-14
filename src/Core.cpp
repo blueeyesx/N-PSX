@@ -349,7 +349,7 @@ void CPsxCore::RunFrame()
     if (!changed && !iForcePresent) return;
     TTime p0; p0.UniversalTime();
     // Unggah tekstur masih 35-95 ms di N95: batasi maksimal ~10 kali/detik (perubahan tetap tercatat dan ditampilkan nanti)
-    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirty(); return; }
+    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirtyRows(dirtyY, dirtyRows); return; }
     const TBool forceFull = iForcePresent;
     iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
