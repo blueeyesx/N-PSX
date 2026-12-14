@@ -579,7 +579,7 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
             else if (k == _L8("cover"))       { if (iLib->Count()) { TGameEntry& g = iLib->At(iLib->iSel); iLib->NextCoverVariant(g); FreeCover(g); } }
             else if (k == _L8("wallpaper"))   SetWallpaper(ui.Cfg().iWallpaper + 1);
             else if (k == _L8("orientation")) ui.HandleCommandL(ECmdOrientBase + ((ui.Cfg().iOrient + 1) % 4));
-            else if (k == _L8("language"))    { /* siklus en -> id -> ... lalu muat ulang CI18n dan iText->Reset() */ }
+            else if (k == _L8("language"))    { ui.CycleLanguage(); iText->Reset(); ShowToast(ui.I18n().T(_L8("language_changed"))); }
             else if (k == _L8("send_log"))    TLog::SendL();
             else if (k == _L8("exit"))        ui.HandleCommandL(ECmdExit);
             // "multiplayer": tampilkan submenu Wi-Fi/Bluetooth lalu panggil CNetplay::Start
