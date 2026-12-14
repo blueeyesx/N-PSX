@@ -38,6 +38,8 @@ jobs:
           /tmp/test_dynarec 300
           g++ -std=c++11 -O2 -Iinc tests/test_blocks.cpp src/R3000.cpp src/R3000Blocks.cpp src/R3000Dynarec.cpp src/Gte.cpp -o /tmp/test_blocks
           /tmp/test_blocks 200
+          g++ -std=c++11 -O2 -Iinc tests/test_gpu.cpp src/Gpu.cpp src/PsxBus.cpp src/Cdrom.cpp src/Gte.cpp src/R3000.cpp -o /tmp/test_gpu
+          /tmp/test_gpu
 
   build-sis:
     runs-on: ubuntu-latest
