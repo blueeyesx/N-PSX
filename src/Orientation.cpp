@@ -12,7 +12,8 @@ COrientation::~COrientation() {}
 
 void COrientation::ConstructL()
     {
-    // Orientasi dipilih manual dari menu; tidak bergantung pada sensor akselerometer.
+    // Urutan menu: Landscape -> Portrait -> Landscape terbalik -> Portrait terbalik.
+    // Orientasi dipilih manual; tidak bergantung pada sensor akselerometer.
     iHasSensor = EFalse;
     }
 
