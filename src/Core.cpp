@@ -349,22 +349,25 @@ void CPsxCore::RunFrame()
     if (iCpu->Card(0).Dirty() || iCpu->Card(1).Dirty()) { if (++iCardTimer >= 20) { iCardTimer = 0; SaveCards(); } } else iCardTimer = 0;   // simpan bila tidak ada tulis baru ~20 langkah
     if (iFrameSkip > 0 && (iFrameCount++ % (iFrameSkip + 1)) != 0) return;     // lewati konversi + unggah tekstur (mahal di ARM11)
     // Konversi + unggah tekstur GL adalah bagian paling mahal (puluhan ms di N95). Lewati bila tidak ada gambar/transfer yang menyentuh area tampil.
-    TInt dirtyY = 0, dirtyRows = 0;
-    const TBool changed = CGpu::TakeDirtyRows(dirtyY, dirtyRows);
+    TInt dirtyX = 0, dirtyY = 0, dirtyW = 0, dirtyH = 0;
+    const TBool changed = CGpu::TakeDirtyRect(dirtyX, dirtyY, dirtyW, dirtyH);
     if (!changed && !iForcePresent) return;
     TTime p0; p0.UniversalTime();
-    // Unggah tekstur masih 35-95 ms di N95: batasi maksimal ~10 kali/detik (perubahan tetap tercatat dan ditampilkan nanti)
-    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000)) { CGpu::MarkDirtyRows(dirtyY, dirtyRows); return; }
+    // Batasi unggah maksimal ~10 kali/detik; pulihkan rectangle jika ditunda.
+    if (!iForcePresent && p0.MicroSecondsFrom(iLastPresent).Int64() < TInt64(100000))
+        { CGpu::MarkDirtyRect(dirtyX, dirtyY, dirtyW, dirtyH); return; }
     const TBool forceFull = iForcePresent;
     iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
-    if (forceFull || dirtyRows <= 0) { dirtyY = 0; dirtyRows = h; }
-    if (dirtyY + dirtyRows > h) dirtyRows = h - dirtyY;
+    if (forceFull || dirtyW <= 0 || dirtyH <= 0) { dirtyX = dirtyY = 0; dirtyW = w; dirtyH = h; }
+    if (dirtyX + dirtyW > w) dirtyW = w - dirtyX;
+    if (dirtyY + dirtyH > h) dirtyH = h - dirtyY;
+    if (dirtyW <= 0 || dirtyH <= 0) return;
     TTime pc0; pc0.UniversalTime();
-    iGpu->ConvertRows(iFrame, w, dirtyY, dirtyRows);
+    iGpu->ConvertRect(iFrame, dirtyW, dirtyX, dirtyY, dirtyW, dirtyH);
     TTime pc1; pc1.UniversalTime(); gProfUs[5] += (r_u32)I64INT(pc1.MicroSecondsFrom(pc0).Int64());
-    iSink.PresentFrame(iFrame, texW, texH, w, h, dirtyY, dirtyRows);
+    iSink.PresentFrame(iFrame, texW, texH, w, h, dirtyX, dirtyY, dirtyW, dirtyH);
     TTime p1; p1.UniversalTime(); gProfUs[6] += (r_u32)I64INT(p1.MicroSecondsFrom(pc1).Int64()); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
     }
 
