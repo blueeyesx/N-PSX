@@ -355,10 +355,8 @@ void CGlView::DrawMenu()
         const TInt y = top + (i - first) * rowH;
         if (i == iSel)
             {
-            // Fokus: bingkai cyan tegas + bidang biru transparan, bukan blok datar yang menutupi teks.
-            SolidRect(W/10 + 3, y - 1, W - W/5 - 6, rowH, 0.10f, 0.78f, 1.0f, 0.95f);
-            SolidRect(W/10 + 5, y + 1, W - W/5 - 10, rowH - 4, 0.08f, 0.22f, 0.48f, 0.96f);
-            SolidRect(W/10 + 5, y + 1, 3, rowH - 4, 0.20f, 0.90f, 1.0f, 1.0f);
+            // Fokus sederhana: hanya bidang biru transparan, tanpa bingkai atau garis aksen.
+            SolidRect(W/10 + 3, y - 1, W - W/5 - 6, rowH, 0.15f, 0.45f, 0.85f, 0.58f);
             }
         TPtrC8 key((const TUint8*)KMenuKeys[i]);
         TBuf<64> label(iUi.I18n().T(key));
