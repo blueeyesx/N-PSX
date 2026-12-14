@@ -169,10 +169,45 @@ static void SelfModifyingCodeTest()
     printf("LULUS: self-modifying code membatalkan blok lama dan menjalankan instruksi baru\\n");
     }
 
+
+static void CrossBlockBranchTest()
+    {
+    const unsigned code = 0x80010000u, target = code + 0x20;
+    CR3000 a, b;
+    memset(ramA, 0, sizeof(ramA)); memset(ramB, 0, sizeof(ramB));
+    // Blok A: tulis r8, lompat ke blok B, lalu isi delay slot.
+    Put32(ramA, code, I(9, 0, 8, 1)); Put32(ramB, code, I(9, 0, 8, 1));
+    Put32(ramA, code + 4, (2u << 26) | ((target >> 2) & 0x03FFFFFFu));
+    Put32(ramB, code + 4, (2u << 26) | ((target >> 2) & 0x03FFFFFFu));
+    Put32(ramA, code + 8, I(9, 0, 9, 2)); Put32(ramB, code + 8, I(9, 0, 9, 2));
+    // Blok B: tulis r10, naikkan r11, lalu kembali ke blok A.
+    Put32(ramA, target, I(9, 0, 10, 3)); Put32(ramB, target, I(9, 0, 10, 3));
+    Put32(ramA, target + 4, I(9, 11, 11, 1)); Put32(ramB, target + 4, I(9, 11, 11, 1));
+    Put32(ramA, target + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramB, target + 8, (2u << 26) | ((code >> 2) & 0x03FFFFFFu));
+    Put32(ramA, target + 12, 0); Put32(ramB, target + 12, 0);
+    a.SetMemory(ramA, bios); b.SetMemory(ramB, bios);
+    a.Reset(); b.Reset(); a.s.cop0[12] = 0; b.s.cop0[12] = 0;
+    a.SetBlockMode(true, false); b.SetBlockMode(true, false);
+    memset(gBuf, 0, sizeof(gBuf));
+    CDynarec dyn(gBuf, sizeof(gBuf) / 4, { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u }, 0);
+    gMem.cpu = &b; gMem.ram = ramB; b.iNativeHook = NativeHook; b.SetDynarec(&dyn);
+    a.SetPc(code); b.SetPc(code);
+    for (int i = 0; i < 8; i++)
+        {
+        a.Run(64); b.Run(64);
+        if (!SameState(a, b, "cross-block branch")) { printf("GAGAL: hasil antarblok berbeda\\n"); exit(1); }
+        }
+    if (dyn.iCompiled < 2 || b.iDbgNativeBlocks < 4 || b.s.r[8] == 0 || b.s.r[9] == 0 || b.s.r[10] != 3 || b.s.r[11] == 0)
+        { printf("GAGAL: cabang tidak mengeksekusi kedua blok native\\n"); exit(1); }
+    printf("LULUS: branch antarblok dan delay slot setara pada Dynarec dan Block Cache\\n");
+    }
+
 int main(int argc, char** argv)
     {
     const int programs = argc > 1 ? atoi(argv[1]) : 300;
     SelfModifyingCodeTest();
+    CrossBlockBranchTest();
     CDynarec::THelpers h = { 0xF0000010u, 0xF0000020u, 0xF0000030u, 0xF0000040u };
     int bad = 0; long totalInstr = 0, nativeInstr = 0, nativeBlocks = 0, compiled = 0;
     for (int p = 0; p < programs; p++)
