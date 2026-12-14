@@ -18,6 +18,7 @@ public:
     static CGlView* NewL(const TRect& aRect, CPsxAppUi& aUi);
     ~CGlView();
     void SetOrientation(TOrientMode aEff);
+    TSize LogicalSize() const;
     void SetWallpaper(TInt aIndex);                 // ganti wallpaper dari folder wallpapers
     void ReloadStorage();                           // setelah drive/folder berubah
     void CycleViewMode();
@@ -55,6 +56,7 @@ private:
     GLuint iTexWall, iTexGame;
     CIdle* iTimer;
     TOrientMode iEff;
+    TBool iGlPortraitFallback;
     TScreen iScreen;
     TBool iBusy, iPresented;               // cegah masuk ulang saat decode gambar (scheduler bersarang)
     TInt iSel;                 // item menu terpilih
