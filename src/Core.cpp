@@ -82,6 +82,7 @@ CPsxCore::CPsxCore(RFs& aFs, MPsxVideoSink& aSink) : iFs(aFs), iSink(aSink) {}
 
 void CPsxCore::ConstructL()
     {
+    iStatConvertUs = iStatUploadUs = 0;
     LogCoreHeap(_L8("awal core"));
     iVram = (TUint16*)User::AllocL(KVramBytes);   Mem::FillZ(iVram, KVramBytes);
     LogCoreHeap(_L8("setelah VRAM 1MB"));
@@ -291,8 +292,8 @@ void CPsxCore::RunFrame()
             m.Format(_L8("SPEED: %d instr/langkah (~%d%% PS1), CPU %d ms, idle-skip %d%%"), avg, avg * 100 / KStepCapInstr, (TInt)(iStatRunUs / 150 / 1000), iStatInstr ? (TInt)((TInt64)idle * 100 / iStatInstr) : 0);
             TLog::Write(m);
             m.Format(_L8("CPU: blok=%u panjang-rata=%u interp-cadangan=%u inv=%u [CPU=%u DMA=%u cheat=%u ext=%u] pg=%u flush=%u"), blk, blk ? blkInstr / blk : 0, fb, c->iDbgInval, c->iDbgInvCpu, c->iDbgInvDma, c->iDbgInvCheat, c->iDbgInvExternal, c->iDbgLastInvPage, c->iDbgFlush);
-            m.Format(_L8("SMC: hit=%u PC=%08x addr=%08x size=%u"), c->iDbgCodeWrites, c->iDbgLastWritePc, c->iDbgLastWriteAddr, c->iDbgLastWriteSize);
             TLog::Write(m);
+            m.Format(_L8("SMC: hit=%u PC=%08x addr=%08x size=%u"), c->iDbgCodeWrites, c->iDbgLastWritePc, c->iDbgLastWriteAddr, c->iDbgLastWriteSize);
             TLog::Write(m);
             const TUint reads = iDiscReader ? (TUint)iDiscReader->iReads : 0; const TInt64 readUs = iDiscReader ? iDiscReader->iReadUs : TInt64(0);
             const TUint sectorsNow = (TUint)c->Cd().iDbgSectors;
@@ -304,10 +305,15 @@ void CPsxCore::RunFrame()
             m.Format(_L8("GPU: segitiga=%u rect=%u piksel~%uk xfer=%u | CD: sektor=%u baca-file=%u (%d ms)"), gDbgTri - iStatTri0, gDbgRect - iStatRect0, (gDbgPix - iStatPix0) / 1000, gDbgXfer - iStatXfer0,
                      sectorDelta, readDelta, (TInt)(readDeltaUs / 1000));
             TLog::Write(m);
-            m.Format(_L8("TAMPIL: %d dari 150 langkah, rata2 %d ms per unggah"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
+            m.Format(_L8("TAMPIL: %d dari 150 langkah, total rata2 %d ms"), iStatPresents, iStatPresents ? iStatPresentUs / iStatPresents / 1000 : 0);
+            TLog::Write(m);
+            m.Format(_L8("GPU-TIME: konversi=%d ms unggah=%d ms (rata2 per tampil)"),
+                     iStatPresents ? (TInt)(iStatConvertUs / iStatPresents / 1000) : 0,
+                     iStatPresents ? (TInt)(iStatUploadUs / iStatPresents / 1000) : 0);
             TLog::Write(m);
             LogCoreHeap(_L8("game berjalan"));
             iStatInstr = 0; iStatRunUs = 0; iStatPresents = 0; iStatPresentUs = 0;
+            iStatConvertUs = iStatUploadUs = 0;
             iStatBlk0 = c->iDbgBlocks; iStatBlkInstr0 = c->iDbgBlockInstr; iStatFb0 = c->iDbgStepFallback; iStatIdle0 = (TUint)c->iDbgIdleInstr;
             iStatPix0 = gDbgPix; iStatTri0 = gDbgTri; iStatRect0 = gDbgRect; iStatXfer0 = gDbgXfer;
             iStatSec0 = (TUint)c->Cd().iDbgSectors; iStatReads0 = reads; iStatReadUs0 = readUs;
@@ -326,9 +332,15 @@ void CPsxCore::RunFrame()
     iForcePresent = EFalse; iLastPresent = p0;
     TInt w, h; iGpu->DisplaySize(w, h);
     const TInt texW = (w > 512) ? 1024 : 512, texH = (h > 256) ? 512 : 256;
+    TTime pc0; pc0.UniversalTime();
     iGpu->Convert(iFrame, w);                         // area tampil VRAM -> RGB565 RAPAT (stride = lebar); hanya w x h piksel yang diunggah
+    TTime pc1; pc1.UniversalTime();
     iSink.PresentFrame(iFrame, texW, texH, w, h);
-    TTime p1; p1.UniversalTime(); iStatPresents++; iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
+    TTime p1; p1.UniversalTime();
+    iStatPresents++;
+    iStatConvertUs += pc1.MicroSecondsFrom(pc0).Int64();
+    iStatUploadUs += p1.MicroSecondsFrom(pc1).Int64();
+    iStatPresentUs += I64INT(p1.MicroSecondsFrom(p0).Int64());
     }
 
 // State lengkap (format v3): "PSXS" + versi (4 byte) + bagian bersekat (StateIO.h):
