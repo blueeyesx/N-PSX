@@ -7,6 +7,12 @@ static TArmWord MipsSpecial(unsigned rs, unsigned rt, unsigned rd, unsigned sh, 
     return (rs << 21) | (rt << 16) | (rd << 11) | (sh << 6) | fn;
     }
 
+
+static TArmWord MipsImmediate(unsigned op, unsigned rs, unsigned rt, unsigned imm)
+    {
+    return (op << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFFu);
+    }
+
 static TArmWord Ror32(TArmWord value, unsigned shift)
     {
     shift &= 31;
@@ -15,7 +21,7 @@ static TArmWord Ror32(TArmWord value, unsigned shift)
 
 int main()
     {
-    TArmWord code[16];
+    TArmWord code[64];
     CArmEmitter e(code, 16);
 
     // MOV r0,#1
@@ -80,6 +86,44 @@ int main()
     assert(e.EmitMipsAlu(MipsSpecial(1, 2, 3, 0, 0x2B), 3, 1, 2, 4));
     assert(e.Size() == 3);
     assert((code[2] >> 28) == CArmEmitter::KCondCC);
+
+
+    // ADDIU sign-extends the immediate and performs wrapping addition.
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x09, 1, 2, 0xFFFF), 2, 1, 3));
+    assert(e.Size() >= 2);
+    assert((code[e.Size()-1] & 0x0FE00000u) == 0x00800000u); // ARM ADD register
+
+    // ANDI/ORI/XORI use zero-extended immediates.
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0C, 1, 2, 0x00FF), 2, 1, 3));
+    assert((code[e.Size()-1] & 0x0FE00000u) == 0x00000000u); // ARM AND register
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0D, 1, 2, 0x1234), 2, 1, 3));
+    assert((code[e.Size()-1] & 0x0FE00000u) == 0x01800000u); // ARM ORR register
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0E, 1, 2, 0x0055), 2, 1, 3));
+    assert((code[e.Size()-1] & 0x0FE00000u) == 0x00200000u); // ARM EOR register
+
+    // LUI places the immediate in the upper half and does not need Rs.
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0F, 0, 2, 0x1234), 2, 0, 3));
+    assert(e.Size() >= 1);
+
+    // SLTI and SLTIU use signed and unsigned ARM conditions respectively.
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0A, 1, 2, 0xFFFF), 2, 1, 3));
+    assert((code[e.Size()-1] >> 28) == CArmEmitter::KCondLT);
+    e.Reset();
+    assert(e.EmitMipsImmediate(MipsImmediate(0x0B, 1, 2, 0xFFFF), 2, 1, 3));
+    assert((code[e.Size()-1] >> 28) == CArmEmitter::KCondCC);
+
+    // Reject ADDI because this backend does not yet implement MIPS overflow traps.
+    e.Reset();
+    assert(!e.EmitMipsImmediate(MipsImmediate(0x08, 1, 2, 1), 2, 1, 3));
+    // Reject scratch/source aliasing when the operation reads Rs.
+    e.Reset();
+    assert(!e.EmitMipsImmediate(MipsImmediate(0x09, 1, 2, 1), 2, 1, 1));
 
     puts("ARM emitter tests passed");
     return 0;
