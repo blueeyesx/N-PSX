@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           g++ -std=c++11 -O2 -Iinc tests/test_dynarec.cpp src/R3000.cpp src/R3000Blocks.cpp src/R3000Dynarec.cpp src/Gte.cpp -o /tmp/test_dynarec
           /tmp/test_dynarec 300
-          g++ -std=c++11 -O2 -Iinc tests/test_blocks.cpp src/R3000.cpp src/R3000Blocks.cpp src/Gte.cpp -o /tmp/test_blocks
+          g++ -std=c++11 -O2 -Iinc tests/test_blocks.cpp src/R3000.cpp src/R3000Blocks.cpp src/R3000Dynarec.cpp src/Gte.cpp -o /tmp/test_blocks
           /tmp/test_blocks 200
 
   build-sis:
