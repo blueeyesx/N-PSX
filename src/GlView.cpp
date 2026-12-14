@@ -62,7 +62,7 @@ CGlView::CGlView(CPsxAppUi& aUi)
     : iUi(aUi),
       iDisp(EGL_NO_DISPLAY), iSurf(EGL_NO_SURFACE), iCtx(EGL_NO_CONTEXT),
       iTexWall(0), iTexGame(0), iTimer(NULL),
-      iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
+      iEff(EOrientPortrait), iGlPortraitFallback(EFalse), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
       iSel(0), iScroll(0.0f), iCore(NULL), iLib(NULL), iText(NULL),
       iSlot(0), iMapSel(0), iMapWait(EFalse), iToastTicks(0),
       iTexW(512), iTexH(256), iDispW(320), iDispH(240), iGameTexW(0), iGameTexH(0), iPrevScreen(EScrMenu)
@@ -183,11 +183,23 @@ void CGlView::DoneEgl()
     iCtx = EGL_NO_CONTEXT; iSurf = EGL_NO_SURFACE; iDisp = EGL_NO_DISPLAY;
     }
 
+TSize CGlView::LogicalSize() const
+    {
+    TSize s = Size();
+    if (iGlPortraitFallback) return TSize(s.iHeight, s.iWidth);
+    return s;
+    }
+
 void CGlView::SetOrientation(TOrientMode aEff)
     {
     iEff = aEff;
-    TSize s = Size();
-    glViewport(0, 0, s.iWidth, s.iHeight);   // TODO: buat ulang EGL surface bila driver mewajibkan
+    const TBool portrait = (aEff == EOrientPortrait || aEff == EOrientPortraitFlip);
+    TSize physical = Size();
+    iGlPortraitFallback = (portrait && physical.iWidth > physical.iHeight);
+    glViewport(0, 0, physical.iWidth, physical.iHeight);
+    TBuf8<80> msg;
+    msg.Format(_L8("ORIENT: GL fallback=%d physical=%dx%d"), (TInt)iGlPortraitFallback, physical.iWidth, physical.iHeight);
+    TLog::Write(msg);
     ForcePresent();
     }
 
@@ -253,7 +265,7 @@ void CGlView::DrawToast()
     if (iToastTicks <= 0) return;
     iToastTicks--;
     if (iToastTicks == 0 && iScreen == EScrGame && iCore) iCore->ForcePresent();   // toast selesai: gambar ulang game tanpa teks
-    const TSize sz = Size();
+    const TSize sz = LogicalSize();
     SolidRect(0, sz.iHeight - 20, sz.iWidth, 20, 0, 0, 0, 0.8f);
     iText->Draw(iToast, 4, sz.iHeight - 17, EFalse, 1.0f, 1.0f, 0.6f);
     }
@@ -330,13 +342,20 @@ void CGlView::DrawScene()
         lastDraw = now;
         }
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
-    const TSize sz = Size();
+    const TSize sz = LogicalSize();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
-    glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);   // piksel, kiri-atas = (0,0)
+    glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-    if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)     // mode terbalik diputar 180 derajat
+    if (iGlPortraitFallback)
+        {
+        const GLfloat angle = (iEff == EOrientPortraitFlip) ? -90.0f : 90.0f;
+        glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0);
+        glRotatef(angle, 0, 0, 1);
+        glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0);
+        }
+    else if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)
         { glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0); }
     switch (iScreen)
         {
