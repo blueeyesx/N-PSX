@@ -15,8 +15,9 @@ static TPtrC8 OrientationKey(TInt aMode)
     {
     switch (aMode)
         {
-        case EOrientPortrait:      return _L8("portrait");
+        case EOrientAuto:           return _L8("auto_sensor");
         case EOrientLandscape:     return _L8("landscape");
+        case EOrientPortrait:      return _L8("portrait");
         case EOrientLandscapeFlip: return _L8("landscape_flip");
         default:                   return _L8("portrait_flip");
         }
