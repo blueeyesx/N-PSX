@@ -34,3 +34,4 @@ cpu_dynarec=ARM dynarec (not available)
 state_saved=State saved
 state_loaded=State loaded
 state_failed=State failed
+language_changed=Language changed to English
