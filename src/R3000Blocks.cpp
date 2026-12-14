@@ -76,13 +76,13 @@ void CR3000::FlushBlocks()
     {
     for (int i = 0; i < KTable; i++) iTable[i] = 0;
     for (int i = 0; i < KPages; i++) iPageHead[i] = 0;
-    iArenaUsed = 0; iSmc = true; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
+    iArenaUsed = 0; iSmc = true; ++iLinkEpoch; iLastBlock = 0; iDbgFlush++; IdleReset(); if (iDyn) iDyn->Reset();
     }
 
 void CR3000::InvalidatePage(r_u32 pg)
     {
     for (TBlock* b = iPageHead[pg]; b; b = b->nextInPage) { r_u32 i = HashPc(b->pc); if (iTable[i] == b) iTable[i] = 0; }
-    iPageHead[pg] = 0; iDbgInval++; IdleReset();
+    iPageHead[pg] = 0; ++iLinkEpoch; iLastBlock = 0; iDbgInval++; IdleReset();
     if (pg == iCurPage) iSmc = true;                     // blok yang sedang berjalan ikut tertulis: hentikan di batas instruksi
     }
 
@@ -161,9 +161,10 @@ r_u32 CR3000::RunBlocks(r_u32 count)
     while (done < count)
         {
         if (iIrqCheck || s.inDelay || (s.pc & 3)) { StepInterp(); done++; continue; }  // jalur lambat, semantik persis interpreter
-        TBlock* b = Lookup(s.pc);
+        TBlock* b = (iLastBlock && iLastBlockEpoch == iLinkEpoch && iLastTarget == s.pc && iLastBlock->pc == s.pc) ? iLastBlock : Lookup(s.pc);
         if (!b || b->len == 0) { StepInterp(); done++; iDbgStepFallback++; continue; }
         if (iBlockExact && done + b->len > count) { StepInterp(); done++; continue; }
+        const r_u32 linkEpoch = iLinkEpoch;
         r_u32 e;
         if (iDyn && b->natState != 2)
             {
@@ -179,7 +180,10 @@ r_u32 CR3000::RunBlocks(r_u32 count)
         if (b->natState == 1 && s.ldReg == 0)
             { iCurPage = b->page; iSmc = false; e = RunNative(b->native); iCurPage = 0xFFFF; iDbgNativeBlocks++; iDbgNativeInstr += e; }
         else e = ExecBlock(b);
-        { done += e; iDbgBlocks++; iDbgBlockInstr += e;
+        { done += e;
+          if (linkEpoch == iLinkEpoch) { iLastBlock = b; iLastTarget = s.pc; iLastBlockEpoch = linkEpoch; }
+          else iLastBlock = 0;
+          iDbgBlocks++; iDbgBlockInstr += e;
           if (b->idleOk && iIdleSkip && !iBlockExact)
               {
               if (s.pc == b->pc && e == (r_u32)b->len && !iIrqCheck)
