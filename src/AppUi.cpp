@@ -34,8 +34,21 @@ void CPsxAppUi::ApplyOrientation(TOrientMode aEff)
     TRAPD(err, SetOrientationL(portrait
         ? CAknAppUiBase::EAppUiOrientationPortrait
         : CAknAppUiBase::EAppUiOrientationLandscape));
-    if (err) TLog::Write(_L8("SetOrientationL failed"));
-    if (iView) { iView->SetExtentToWholeScreen(); iView->SetOrientation(aEff); }
+    if (err)
+        {
+        TBuf8<96> msg;
+        msg.Format(_L8("ORIENT: native gagal err=%d mode=%d"), err, (TInt)aEff);
+        TLog::Write(msg);
+        }
+    if (iView)
+        {
+        iView->SetExtentToWholeScreen();
+        iView->SetOrientation(aEff);
+        TSize screen = iView->Size();
+        TBuf8<96> dims;
+        dims.Format(_L8("ORIENT: view size=%dx%d mode=%d"), screen.iWidth, screen.iHeight, (TInt)aEff);
+        TLog::Write(dims);
+        }
     }
 
 // Menu "Language/Bahasa": bergilir English <-> Indonesia, disimpan di config, teks dimuat ulang dari lang\<kode>.txt

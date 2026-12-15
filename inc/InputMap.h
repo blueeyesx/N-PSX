@@ -29,8 +29,9 @@ public:
     void  KeyUp(int aScan);
     void  ClearHeld();                               // mis. saat aplikasi kehilangan fokus
     r_u16 Mask() const;                              // gabungan tombol PS1 yang sedang ditekan (1 = ditekan)
-    void  SetRotation(int aQuarterTurns) { iRot = aQuarterTurns & 3; }   // putar arah D-pad & tombol wajah searah jarum jam
+    void  SetRotation(int aQuarterTurns) { iRot = aQuarterTurns & 3; }   // rotasi manual D-pad & tombol wajah
     int   Rotation() const { return iRot; }
+    void  SetOrientationRotation(int aQuarterTurns) { iOrientRot = aQuarterTurns & 3; } // koreksi D-pad mengikuti orientasi layar
     // teks: baris "KODE=NAMA" (KODE desimal) + "ROT=n"
     int   Serialize(char* aOut, int aCap) const;     // mengembalikan panjang
     bool  Parse(const char* aText, int aLen);        // mengganti seluruh isi; false bila tak ada ikatan valid
@@ -43,5 +44,6 @@ private:
     TBind iBind[KMaxBinds]; int iCount;
     int   iHeld[KMaxHeld]; int iHeldCount;
     int   iRot;
+    int   iOrientRot;
     };
 #endif

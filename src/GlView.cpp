@@ -62,7 +62,7 @@ CGlView::CGlView(CPsxAppUi& aUi)
     : iUi(aUi),
       iDisp(EGL_NO_DISPLAY), iSurf(EGL_NO_SURFACE), iCtx(EGL_NO_CONTEXT),
       iTexWall(0), iTexGame(0), iTimer(NULL),
-      iEff(EOrientPortrait), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
+      iEff(EOrientPortrait), iGlPortraitFallback(EFalse), iScreen(EScrMenu), iBusy(EFalse), iPresented(EFalse),
       iSel(0), iScroll(0.0f), iCore(NULL), iLib(NULL), iText(NULL),
       iSlot(0), iMapSel(0), iMapWait(EFalse), iToastTicks(0),
       iTexW(512), iTexH(256), iDispW(320), iDispH(240), iGameTexW(0), iGameTexH(0), iPrevScreen(EScrMenu)
@@ -183,11 +183,35 @@ void CGlView::DoneEgl()
     iCtx = EGL_NO_CONTEXT; iSurf = EGL_NO_SURFACE; iDisp = EGL_NO_DISPLAY;
     }
 
+TSize CGlView::LogicalSize() const
+    {
+    TSize s = Size();
+    if (iGlPortraitFallback) return TSize(s.iHeight, s.iWidth);
+    return s;
+    }
+
 void CGlView::SetOrientation(TOrientMode aEff)
     {
     iEff = aEff;
-    TSize s = Size();
-    glViewport(0, 0, s.iWidth, s.iHeight);   // TODO: buat ulang EGL surface bila driver mewajibkan
+    const TBool portrait = (aEff == EOrientPortrait || aEff == EOrientPortraitFlip);
+    TSize physical = Size();
+    iGlPortraitFallback = (portrait && physical.iWidth > physical.iHeight);
+
+    // Koreksi hanya D-pad agar arah fisik mengikuti orientasi gambar.
+    // Rotasi manual di menu Keymap tetap terpisah dan tombol wajah tidak ikut diputar.
+    TInt padRotation = 0;
+    if (aEff == EOrientLandscapeFlip) padRotation = 2;
+    else if (aEff == EOrientPortrait)
+        padRotation = iGlPortraitFallback ? 1 : 0;
+    else if (aEff == EOrientPortraitFlip)
+        // Native N95 perlu kompensasi 180 derajat; fallback portrait E72 memakai arah transformasi GL.
+        padRotation = iGlPortraitFallback ? 3 : 2;
+    iKeys.SetOrientationRotation(padRotation);
+
+    glViewport(0, 0, physical.iWidth, physical.iHeight);
+    TBuf8<80> msg;
+    msg.Format(_L8("ORIENT: GL fallback=%d physical=%dx%d"), (TInt)iGlPortraitFallback, physical.iWidth, physical.iHeight);
+    TLog::Write(msg);
     ForcePresent();
     }
 
@@ -253,7 +277,7 @@ void CGlView::DrawToast()
     if (iToastTicks <= 0) return;
     iToastTicks--;
     if (iToastTicks == 0 && iScreen == EScrGame && iCore) iCore->ForcePresent();   // toast selesai: gambar ulang game tanpa teks
-    const TSize sz = Size();
+    const TSize sz = LogicalSize();
     SolidRect(0, sz.iHeight - 20, sz.iWidth, 20, 0, 0, 0, 0.8f);
     iText->Draw(iToast, 4, sz.iHeight - 17, EFalse, 1.0f, 1.0f, 0.6f);
     }
@@ -330,14 +354,23 @@ void CGlView::DrawScene()
         lastDraw = now;
         }
     iScroll += 0.0015f; if (iScroll > 1.0f) iScroll -= 1.0f;   // wallpaper bergerak perlahan
-    const TSize sz = Size();
+    const TSize physical = Size();
+    const TSize sz = LogicalSize();
     glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glColor4f(1, 1, 1, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
-    glOrthof(0, (GLfloat)sz.iWidth, (GLfloat)sz.iHeight, 0, -1, 1);   // piksel, kiri-atas = (0,0)
+    glOrthof(0, (GLfloat)physical.iWidth, (GLfloat)physical.iHeight, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-    if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)     // mode terbalik diputar 180 derajat
-        { glTranslatef(sz.iWidth/2.0f, sz.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-sz.iWidth/2.0f, -sz.iHeight/2.0f, 0); }
+    if (iGlPortraitFallback)
+        {
+        // Transformasi tepat: (x,y) portrait menjadi (y, 240-x) pada framebuffer 320x240.
+        if (iEff == EOrientPortraitFlip)
+            { glTranslatef((GLfloat)physical.iWidth, 0, 0); glRotatef(90, 0, 0, 1); }
+        else
+            { glTranslatef(0, (GLfloat)physical.iHeight, 0); glRotatef(-90, 0, 0, 1); }
+        }
+    else if (iEff == EOrientLandscapeFlip || iEff == EOrientPortraitFlip)
+        { glTranslatef(physical.iWidth/2.0f, physical.iHeight/2.0f, 0); glRotatef(180, 0, 0, 1); glTranslatef(-physical.iWidth/2.0f, -physical.iHeight/2.0f, 0); }
     switch (iScreen)
         {
         case EScrGame:    DrawGame();    break;
@@ -353,7 +386,7 @@ void CGlView::DrawScene()
 
 void CGlView::DrawMenu()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(1,1,1,1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     SolidRect(W/10, 6, W - W/5, H - 12, 0.0f, 0.0f, 0.05f, 0.55f);
@@ -388,14 +421,14 @@ void CGlView::DrawMenu()
 
 TInt CGlView::LibCols()
     {
-    const TSize sz = Size(); TInt c, r;
+    const TSize sz = LogicalSize(); TInt c, r;
     iLib->GridDims(iLib->iMode, sz.iWidth > sz.iHeight, c, r);
     return c;
     }
 
 void CGlView::DrawLibrary()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight; const TBool land = W > H;
     const TInt hdr = 20, ftr = 56;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.35f, 0.35f, 0.35f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);   // wallpaper redup
@@ -466,7 +499,7 @@ void CGlView::DrawLibrary()
 // Layar pemetaan: 14 tombol PS1 + "kembalikan bawaan" + "rotasi D-pad"
 void CGlView::DrawKeyMap()
     {
-    const TSize sz = Size(); const TInt W = sz.iWidth, H = sz.iHeight;
+    const TSize sz = LogicalSize(); const TInt W = sz.iWidth, H = sz.iHeight;
     glBindTexture(GL_TEXTURE_2D, iTexWall); glColor4f(0.45f, 0.45f, 0.45f, 1);
     QuadPx(0, 0, W, H, iScroll, iScroll * 0.5f, iScroll + 1.0f, iScroll * 0.5f + 1.0f);
     glColor4f(1, 1, 1, 1);
@@ -497,7 +530,7 @@ void CGlView::DrawKeyMap()
 
 void CGlView::DrawGame()
     {
-    const TSize sz = Size();
+    const TSize sz = LogicalSize();
     glBindTexture(GL_TEXTURE_2D, iTexGame); glColor4f(1,1,1,1);
     QuadPx(0, 0, sz.iWidth, sz.iHeight, 0, 0, (GLfloat)iDispW / iTexW, (GLfloat)iDispH / iTexH);   // hanya area tampil
     }
