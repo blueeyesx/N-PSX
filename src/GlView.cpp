@@ -200,12 +200,13 @@ void CGlView::SetOrientation(TOrientMode aEff)
     // Koreksi hanya D-pad agar arah fisik mengikuti orientasi gambar.
     // Rotasi manual di menu Keymap tetap terpisah dan tombol wajah tidak ikut diputar.
     TInt padRotation = 0;
-    if (aEff == EOrientLandscapeFlip) padRotation = 2;
+    if (aEff == EOrientLandscapeFlip)
+        padRotation = 0; // Tombol fisik tidak ikut berputar pada perangkat dengan orientasi native.
     else if (aEff == EOrientPortrait)
         padRotation = iGlPortraitFallback ? 1 : 0;
     else if (aEff == EOrientPortraitFlip)
-        // Native N95 perlu kompensasi 180 derajat; fallback portrait E72 memakai arah transformasi GL.
-        padRotation = iGlPortraitFallback ? 3 : 2;
+        // Fallback portrait E72 memakai arah transformasi GL; orientasi native tidak memutar tombol fisik.
+        padRotation = iGlPortraitFallback ? 3 : 0;
     iKeys.SetOrientationRotation(padRotation);
 
     glViewport(0, 0, physical.iWidth, physical.iHeight);
@@ -609,11 +610,25 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         if (aType == EEventKeyDown)
             {
             const TInt act = iKeys.KeyDown(aKey.iScanCode);
+            TBuf8<120> keyLog;
+            keyLog.Format(_L8("PAD: DOWN mode=%d scan=%d code=%d raw=%d manual=%d orient=%d mask=%d"),
+                (TInt)iEff, aKey.iScanCode, aKey.iCode, iKeys.Lookup(aKey.iScanCode),
+                iKeys.Rotation(), iKeys.OrientationRotation(), (TInt)iKeys.Mask());
+            TLog::Write(keyLog);
             if (act == EActMenu) { ReleaseKeys(); iScreen = EScrLibrary; }
             else if (act == EActShot) DoScreenshot();
             else iCore->SetInput(0, iKeys.Mask());
             }
-        else if (aType == EEventKeyUp) { iKeys.KeyUp(aKey.iScanCode); iCore->SetInput(0, iKeys.Mask()); }
+        else if (aType == EEventKeyUp)
+            {
+            iKeys.KeyUp(aKey.iScanCode);
+            iCore->SetInput(0, iKeys.Mask());
+            TBuf8<120> keyLog;
+            keyLog.Format(_L8("PAD: UP mode=%d scan=%d code=%d raw=%d manual=%d orient=%d mask=%d"),
+                (TInt)iEff, aKey.iScanCode, aKey.iCode, iKeys.Lookup(aKey.iScanCode),
+                iKeys.Rotation(), iKeys.OrientationRotation(), (TInt)iKeys.Mask());
+            TLog::Write(keyLog);
+            }
         return EKeyWasConsumed;
         }
     if (iScreen == EScrKeyMap) return KeyMapKey(aKey, aType);
