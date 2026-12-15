@@ -31,6 +31,7 @@ public:
     r_u16 Mask() const;                              // gabungan tombol PS1 yang sedang ditekan (1 = ditekan)
     void  SetRotation(int aQuarterTurns) { iRot = aQuarterTurns & 3; }   // rotasi manual D-pad & tombol wajah
     int   Rotation() const { return iRot; }
+    int   OrientationRotation() const { return iOrientRot; }
     void  SetOrientationRotation(int aQuarterTurns) { iOrientRot = aQuarterTurns & 3; } // koreksi D-pad mengikuti orientasi layar
     // teks: baris "KODE=NAMA" (KODE desimal) + "ROT=n"
     int   Serialize(char* aOut, int aCap) const;     // mengembalikan panjang
