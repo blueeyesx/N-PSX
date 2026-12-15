@@ -609,11 +609,25 @@ TKeyResponse CGlView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         if (aType == EEventKeyDown)
             {
             const TInt act = iKeys.KeyDown(aKey.iScanCode);
+            TBuf8<120> keyLog;
+            keyLog.Format(_L8("PAD: DOWN mode=%d scan=%d code=%d raw=%d manual=%d orient=%d mask=%d"),
+                (TInt)iEff, aKey.iScanCode, aKey.iCode, iKeys.Lookup(aKey.iScanCode),
+                iKeys.Rotation(), iKeys.OrientationRotation(), (TInt)iKeys.Mask());
+            TLog::Write(keyLog);
             if (act == EActMenu) { ReleaseKeys(); iScreen = EScrLibrary; }
             else if (act == EActShot) DoScreenshot();
             else iCore->SetInput(0, iKeys.Mask());
             }
-        else if (aType == EEventKeyUp) { iKeys.KeyUp(aKey.iScanCode); iCore->SetInput(0, iKeys.Mask()); }
+        else if (aType == EEventKeyUp)
+            {
+            iKeys.KeyUp(aKey.iScanCode);
+            iCore->SetInput(0, iKeys.Mask());
+            TBuf8<120> keyLog;
+            keyLog.Format(_L8("PAD: UP mode=%d scan=%d code=%d raw=%d manual=%d orient=%d mask=%d"),
+                (TInt)iEff, aKey.iScanCode, aKey.iCode, iKeys.Lookup(aKey.iScanCode),
+                iKeys.Rotation(), iKeys.OrientationRotation(), (TInt)iKeys.Mask());
+            TLog::Write(keyLog);
+            }
         return EKeyWasConsumed;
         }
     if (iScreen == EScrKeyMap) return KeyMapKey(aKey, aType);
