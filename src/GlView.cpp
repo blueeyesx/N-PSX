@@ -196,6 +196,17 @@ void CGlView::SetOrientation(TOrientMode aEff)
     const TBool portrait = (aEff == EOrientPortrait || aEff == EOrientPortraitFlip);
     TSize physical = Size();
     iGlPortraitFallback = (portrait && physical.iWidth > physical.iHeight);
+
+    // Koreksi hanya D-pad agar arah fisik mengikuti orientasi gambar.
+    // Rotasi manual di menu Keymap tetap terpisah dan tombol wajah tidak ikut diputar.
+    TInt padRotation = 0;
+    if (aEff == EOrientLandscapeFlip) padRotation = 2;
+    else if (aEff == EOrientPortrait)
+        padRotation = iGlPortraitFallback ? 1 : 0;
+    else if (aEff == EOrientPortraitFlip)
+        padRotation = iGlPortraitFallback ? 3 : 2;
+    iKeys.SetOrientationRotation(padRotation);
+
     glViewport(0, 0, physical.iWidth, physical.iHeight);
     TBuf8<80> msg;
     msg.Format(_L8("ORIENT: GL fallback=%d physical=%dx%d"), (TInt)iGlPortraitFallback, physical.iWidth, physical.iHeight);
