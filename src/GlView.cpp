@@ -204,9 +204,8 @@ void CGlView::SetOrientation(TOrientMode aEff)
     else if (aEff == EOrientPortrait)
         padRotation = iGlPortraitFallback ? 1 : 0;
     else if (aEff == EOrientPortraitFlip)
-        // Pada N95 8GB, rotasi portrait dibantu OS; jangan putar D-pad sekali lagi.
-        // Portrait fallback E72 tetap memerlukan koreksi renderer.
-        padRotation = iGlPortraitFallback ? 3 : 0;
+        // Native N95 perlu kompensasi 180 derajat; fallback portrait E72 memakai arah transformasi GL.
+        padRotation = iGlPortraitFallback ? 3 : 2;
     iKeys.SetOrientationRotation(padRotation);
 
     glViewport(0, 0, physical.iWidth, physical.iHeight);
