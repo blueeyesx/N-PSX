@@ -8,7 +8,7 @@ static const TName kNames[] = {
     { EBtnStart, "START" }, { EBtnSelect, "SELECT" }, { EActMenu, "MENU" }, { EActShot, "SHOT" } };
 static const int kNameCount = (int)(sizeof(kNames) / sizeof(kNames[0]));
 
-CInputMap::CInputMap() : iCount(0), iHeldCount(0), iRot(0) {}
+CInputMap::CInputMap() : iCount(0), iHeldCount(0), iRot(0), iOrientRot(0) {}
 void CInputMap::Clear() { iCount = 0; iHeldCount = 0; }
 
 const char* CInputMap::ButtonName(int b) { for (int i = 0; i < kNameCount; i++) if (kNames[i].btn == b) return kNames[i].name; return 0; }
@@ -60,7 +60,11 @@ int CInputMap::Rotate(int b) const
     if (iRot == 0) return b;
     static const int dpad[4] = { EBtnUp, EBtnRight, EBtnDown, EBtnLeft };
     static const int face[4] = { EBtnTriangle, EBtnCircle, EBtnCross, EBtnSquare };
-    for (int i = 0; i < 4; i++) { if (dpad[i] == b) return dpad[(i + iRot) & 3]; if (face[i] == b) return face[(i + iRot) & 3]; }
+    for (int i = 0; i < 4; i++)
+        {
+        if (dpad[i] == b) return dpad[(i + iRot + iOrientRot) & 3];
+        if (face[i] == b) return face[(i + iRot) & 3];
+        }
     return b;
     }
 
