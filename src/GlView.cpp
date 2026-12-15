@@ -200,12 +200,13 @@ void CGlView::SetOrientation(TOrientMode aEff)
     // Koreksi hanya D-pad agar arah fisik mengikuti orientasi gambar.
     // Rotasi manual di menu Keymap tetap terpisah dan tombol wajah tidak ikut diputar.
     TInt padRotation = 0;
-    if (aEff == EOrientLandscapeFlip) padRotation = 2;
+    if (aEff == EOrientLandscapeFlip)
+        padRotation = 0; // Tombol fisik tidak ikut berputar pada perangkat dengan orientasi native.
     else if (aEff == EOrientPortrait)
         padRotation = iGlPortraitFallback ? 1 : 0;
     else if (aEff == EOrientPortraitFlip)
-        // Native N95 perlu kompensasi 180 derajat; fallback portrait E72 memakai arah transformasi GL.
-        padRotation = iGlPortraitFallback ? 3 : 2;
+        // Fallback portrait E72 memakai arah transformasi GL; orientasi native tidak memutar tombol fisik.
+        padRotation = iGlPortraitFallback ? 3 : 0;
     iKeys.SetOrientationRotation(padRotation);
 
     glViewport(0, 0, physical.iWidth, physical.iHeight);
