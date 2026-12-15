@@ -57,7 +57,7 @@ void CInputMap::ClearHeld() { iHeldCount = 0; }
 // Putar searah jarum jam dalam kelompoknya: D-pad (atas, kanan, bawah, kiri) dan tombol wajah (segitiga, lingkaran, silang, kotak)
 int CInputMap::Rotate(int b) const
     {
-    if (iRot == 0) return b;
+    if (iRot == 0 && iOrientRot == 0) return b;
     static const int dpad[4] = { EBtnUp, EBtnRight, EBtnDown, EBtnLeft };
     static const int face[4] = { EBtnTriangle, EBtnCircle, EBtnCross, EBtnSquare };
     for (int i = 0; i < 4; i++)
